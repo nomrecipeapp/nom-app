@@ -59,7 +59,7 @@ Each import route is a separate serverless endpoint (model: `claude-sonnet-4-6`)
 
 - `api/spoonacular-extract.js` — server-side Spoonacular lookup, so the key stays off the client.
 
-Shared helpers live in `api/_*.js` (files starting with `_` aren't deployed as routes). `api/_auth.js` has `handleCors()` (lets the iOS app at `capacitor://localhost` call the endpoints) and `requireUser()`, which checks the Supabase session token in `Authorization: Bearer <token>` and returns 401 otherwise. Every endpoint requires a signed-in Nom user, so new endpoints that hit paid services must call both. AI imports also have a daily per-user cap (40/day in a user's first week, 10/day after) and log their real cost for the Admin page.
+Shared helpers live in `api/_*.js` (files starting with `_` aren't deployed as routes). `api/_auth.js` has `handleCors()` (lets the iOS app at `capacitor://localhost` call the endpoints) and `requireUser()`, which checks the Supabase session token in `Authorization: Bearer <token>` and returns 401 otherwise. Every endpoint requires a signed-in Nom user, so new endpoints that hit paid services must call both. AI imports (links and photos) also have a daily per-user cap set in Supabase (`claim_import` / `import_status`): 40/day in a user's first week and 10/day after until 1.0.4 ships, then 40/day always (bulk import SQL part 2). Bulk file imports (Paprika) never count. The limit message in `AddRecipe.jsx` reads the number from Supabase. Imports log their real cost for the Admin page.
 
 When changing the JSON contract these functions return, update the parsing logic in `AddRecipe.jsx` (the `fetch('/api/...')` call sites) in the same change — they're tightly coupled and not typed.
 

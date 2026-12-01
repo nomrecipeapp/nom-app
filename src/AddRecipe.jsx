@@ -38,18 +38,20 @@ const loadingMessages = [
 
 // Copy for the daily import limit card. limit = { cap, first_week, reset_at } from the server.
 function importLimitCopy(limit) {
-  const cap = limit?.cap || 10
+  // The number comes from Supabase (import_status), so this stays right when the limit changes
+  const cap = limit?.cap || 40
   let when = 'tomorrow'
   if (limit?.reset_at) {
     const reset = new Date(limit.reset_at)
     const time = reset.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     when = reset.toDateString() === new Date().toDateString() ? `at ${time}` : `tomorrow at ${time}`
   }
+  const rule = `To help keep Nom free while we grow, you can import ${cap} recipes a day from links and photos. Files from other recipe apps don't count. You can import again ${when}.`
   return {
     title: `You've used today's ${cap} imports`,
     body: limit?.first_week
-      ? `We're so happy to have you in the Nom family, and it's exciting to see you building out your cookbook! To help keep Nom free while we grow, you can import 40 recipes a day during your first week and 10 a day after that. You can import again ${when}.`
-      : `Thanks for building your cookbook on Nom! To help keep Nom free while we grow, you can import 10 recipes a day. You can import again ${when}.`,
+      ? `We're so happy to have you in the Nom family, and it's exciting to see you building out your Cookbook! ${rule}`
+      : `Thanks for building your Cookbook on Nom! ${rule}`,
   }
 }
 
