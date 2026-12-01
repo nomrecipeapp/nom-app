@@ -250,6 +250,8 @@ export default function BulkImport({ session, onClose, onFinish, startWithWaitin
 
   function back() {
     setError(null)
+    // Opened from the links waiting card: there's no source picker behind Paste, so Back closes
+    if (stage === 'paste' && startWithWaiting) { onClose(); return }
     if (stage === 'file' || stage === 'paste') { setStage('source'); return }
     if (stage === 'choose') { setStage(isLinks ? 'paste' : 'file'); return }
     onClose()

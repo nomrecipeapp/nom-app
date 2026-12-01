@@ -15,6 +15,7 @@ import { tap, success } from './haptics'
 import { missingStepsReason } from './recipeCheck'
 import { shrinkImage } from './shrinkImage'
 import { loadSaved, saveState, useSaveState, addDraftKey } from './savedState'
+import { setBackGuard } from './backGuard'
 
 const verdictOptions = [
   { value: 'would_make_again', label: 'Would Make Again', sub: 'A keeper', bg: '#EEF4E5', border: '#7A8C6E', color: '#4A5E42' },
@@ -39,18 +40,20 @@ const loadingMessages = [
 
 // Copy for the daily import limit card. limit = { cap, first_week, reset_at } from the server.
 function importLimitCopy(limit) {
-  const cap = limit?.cap || 10
+  // The number comes from Supabase (import_status), so this stays right when the limit changes
+  const cap = limit?.cap || 40
   let when = 'tomorrow'
   if (limit?.reset_at) {
     const reset = new Date(limit.reset_at)
     const time = reset.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     when = reset.toDateString() === new Date().toDateString() ? `at ${time}` : `tomorrow at ${time}`
   }
+  const rule = `To help keep Nom free while we grow, you can import ${cap} recipes a day from links and photos. Files from other recipe apps don't count. You can import again ${when}.`
   return {
     title: `You've used today's ${cap} imports`,
     body: limit?.first_week
-      ? `We're so happy to have you in the Nom family, and it's exciting to see you building out your cookbook! To help keep Nom free while we grow, you can import 40 recipes a day during your first week and 10 a day after that. You can import again ${when}.`
-      : `Thanks for building your cookbook on Nom! To help keep Nom free while we grow, you can import 10 recipes a day. You can import again ${when}.`,
+      ? `We're so happy to have you in the Nom family, and it's exciting to see you building out your Cookbook! ${rule}`
+      : `Thanks for building your Cookbook on Nom! ${rule}`,
   }
 }
 
@@ -171,7 +174,19 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
     setRestoredDraft(false)
   }
 
+  // On Review & Save, Back (swipe) goes back a step, same as the Back button there.
+  // Cancel still leaves Add, so it switches this off first.
+  const hasReview = !!recipe
+  const backGuardOffRef = useRef(null)
+  useEffect(() => {
+    if (!hasReview) return
+    const off = setBackGuard(() => { setRecipe(null); setPhotoPreview(null); return true })
+    backGuardOffRef.current = off
+    return off
+  }, [hasReview])
+
   function cancelAdd() {
+    backGuardOffRef.current?.()
     endDraft()
     onCancel()
   }

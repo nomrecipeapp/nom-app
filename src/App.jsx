@@ -379,6 +379,7 @@ export default function App() {
     let dragging = false
     let last = null
     let velocity = 0
+    let guarded = false
 
     // Touches on pop-ups and floating buttons inside a screen shouldn't start a swipe
     function onFixedLayer(target, root) {
@@ -399,12 +400,14 @@ export default function App() {
 
     function onStart(e) {
       start = null
-      if (e.touches.length !== 1 || !swipeStateRef.current.canSwipe || hasBackGuard()) return
+      if (e.touches.length !== 1 || !swipeStateRef.current.canSwipe) return
       const t = e.touches[0]
       if (t.clientX > EDGE) return
       el = settingsRef.current || swipeRef.current
       if (!el || !el.contains(e.target)) return
       if (onFixedLayer(e.target, el)) return
+      // Editing or mid Log a Cook: the swipe closes that (the screen doesn't slide away)
+      guarded = hasBackGuard()
       start = { x: t.clientX, y: t.clientY }
       last = { x: t.clientX, time: e.timeStamp }
       velocity = 0
@@ -420,6 +423,7 @@ export default function App() {
         if (Math.abs(dy) > 10 && Math.abs(dy) > dx) { start = null; return }
         if (dx < 8) return
         dragging = true
+        if (guarded) { e.preventDefault(); return }
         el.style.transition = 'none'
         el.style.willChange = 'transform'
         el.style.boxShadow = '-10px 0 24px rgba(28,26,23,0.14)'
@@ -427,6 +431,7 @@ export default function App() {
         document.body.style.background = 'var(--parchment)'
       }
       e.preventDefault()
+      if (guarded) return
       const dt = e.timeStamp - last.time
       if (dt > 0) velocity = (t.clientX - last.x) / dt
       last = { x: t.clientX, time: e.timeStamp }
@@ -442,6 +447,10 @@ export default function App() {
       start = null
       dragging = false
       if (!wasDragging) return
+      if (guarded) {
+        if (dx > 60) swipeStateRef.current.goBack()
+        return
+      }
       const width = window.innerWidth
       const goingBack = dx > width / 3 || (dx > 40 && velocity > 0.5)
       target.style.transition = 'transform 0.2s ease-out'
@@ -507,7 +516,7 @@ export default function App() {
   // ── Back history ──
 
   function snapshot() {
-    return { screen, selectedRecipe, selectedCook, selectedUserId, selectedSaveRecipe, followListUserId, followListType, scrollY: window.scrollY }
+    return { screen, selectedRecipe, selectedCook, selectedUserId, selectedSaveRecipe, followListUserId, followListType, settingsVisible, scrollY: window.scrollY }
   }
 
   function pushNav() {
@@ -559,6 +568,8 @@ export default function App() {
     if ('selectedSaveRecipe' in prev) setSelectedSaveRecipe(prev.selectedSaveRecipe)
     if ('followListUserId' in prev) setFollowListUserId(prev.followListUserId)
     if ('followListType' in prev) setFollowListType(prev.followListType)
+    // Left from Settings (Import recipes): Back opens Settings again
+    if (prev.settingsVisible) setSettingsVisible(true)
     pendingScrollRef.current = prev.scrollY || 0
     setScreen(prev.screen)
   }
@@ -670,9 +681,11 @@ export default function App() {
             {screen === 'feed' ? (
               <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: '700', color: 'var(--clay)', letterSpacing: '-0.5px' }}>nom</div>
             ) : (navDepth > 0 || DETAIL_SCREENS.includes(screen)) ? (
-              <button onClick={goBack} style={{
+              // Tap area is the full 44px bar height and wider than the label, so a near-miss still counts
+              <button onClick={goBack} aria-label="Back" style={{
                 display: 'flex', alignItems: 'center', gap: '5px',
-                background: 'none', border: 'none', cursor: 'pointer', padding: 0
+                background: 'none', border: 'none', cursor: 'pointer',
+                minHeight: '44px', minWidth: '80px', padding: '0 12px 0 16px', marginLeft: '-16px'
               }}>
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                   <path d="M19 12H5M5 12l7-7M5 12l7 7" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -742,7 +755,8 @@ export default function App() {
           }}>
             <button onClick={() => setSettingsVisible(false)} style={{
               display: 'flex', alignItems: 'center', gap: '5px',
-              background: 'none', border: 'none', cursor: 'pointer', padding: 0
+              background: 'none', border: 'none', cursor: 'pointer',
+              minHeight: '44px', minWidth: '80px', padding: '0 12px 0 16px', marginLeft: '-16px'
             }}>
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
                 <path d="M19 12H5M5 12l7-7M5 12l7 7" stroke="var(--ink)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/>
@@ -766,7 +780,6 @@ export default function App() {
           onSelectUser={goToFriendProfile}
           onSelectCook={(cook, toComments) => goToSocialRecipe(cook, toComments)}
           onSelectSaveCard={(recipe, toComments) => goToFriendRecipeDetail(recipe, toComments)}
-          onClose={() => { goBack(); fetchUnreadCount(session.user.id) }}
           onMarkedRead={() => fetchUnreadCount(session.user.id)}
           onLogItToo={startLogItToo}
         />

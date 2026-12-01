@@ -4,16 +4,19 @@
 // again on another phone.
 //
 // To announce a new version: bump WHATS_NEW_VERSION and rewrite HIGHLIGHTS.
+// iPhone app only: the website updates before the App Store build does, and seeing it
+// there would mark it as seen before people get the new version on their phone.
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { supabase } from './supabase'
 
-export const WHATS_NEW_VERSION = '1.0.3'
+export const WHATS_NEW_VERSION = '1.0.4'
 
 const HIGHLIGHTS = [
-  { title: 'Notifications on your phone', body: 'Know right away when friends like, comment or want to follow you.' },
-  { title: 'Verdicts first', body: 'See how many times friends have made something, your Go-tos on your profile, and a Favorites sort.' },
-  { title: 'A tidier Cookbook', body: 'Slide between statuses, filter by tags, and sort right above your recipes.' },
-  { title: 'Share to Feed, or not', body: 'Log a quiet cook that only shows on your profile.' },
+  { title: 'Save straight from your apps', body: 'Found a recipe on TikTok, Instagram or anywhere online? Tap Share right there, pick Nom, and it lands in your Cookbook.' },
+  { title: 'Add recipes in a batch', body: 'Bring your Paprika library over or paste a whole batch of links at once.' },
+  { title: 'Cooked it together?', body: 'Tag who you cooked with, and they can Log It Too in one tap.' },
+  { title: 'Sharing is easier than ever', body: 'Send any recipe or cook as a link. It opens right in Nom, and friends who aren\'t on Nom yet get a preview.' },
 ]
 
 let whatsNewOpen = false
@@ -29,7 +32,7 @@ export default function WhatsNew({ session }) {
 
   useEffect(() => {
     const seen = session?.user?.user_metadata?.whats_new_seen
-    if (!session || seen === WHATS_NEW_VERSION) return
+    if (!session || seen === WHATS_NEW_VERSION || !Capacitor.isNativePlatform()) return
     const t = setTimeout(async () => {
       // Re-read the account in case onboarding just marked it as seen
       const { data } = await supabase.auth.getSession()
