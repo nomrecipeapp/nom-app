@@ -13,6 +13,7 @@ import { tap, success } from './haptics'
 import { missingStepsReason } from './recipeCheck'
 import { shrinkImage } from './shrinkImage'
 import { loadSaved, saveState, useSaveState, addDraftKey } from './savedState'
+import { setBackGuard } from './backGuard'
 
 const verdictOptions = [
   { value: 'would_make_again', label: 'Would Make Again', sub: 'A keeper', bg: '#EEF4E5', border: '#7A8C6E', color: '#4A5E42' },
@@ -167,7 +168,19 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
     setRestoredDraft(false)
   }
 
+  // On Review & Save, Back (swipe) goes back a step, same as the Back button there.
+  // Cancel still leaves Add, so it switches this off first.
+  const hasReview = !!recipe
+  const backGuardOffRef = useRef(null)
+  useEffect(() => {
+    if (!hasReview) return
+    const off = setBackGuard(() => { setRecipe(null); setPhotoPreview(null); return true })
+    backGuardOffRef.current = off
+    return off
+  }, [hasReview])
+
   function cancelAdd() {
+    backGuardOffRef.current?.()
     endDraft()
     onCancel()
   }

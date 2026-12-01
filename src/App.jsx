@@ -509,7 +509,7 @@ export default function App() {
   // ── Back history ──
 
   function snapshot() {
-    return { screen, selectedRecipe, selectedCook, selectedUserId, selectedSaveRecipe, followListUserId, followListType, scrollY: window.scrollY }
+    return { screen, selectedRecipe, selectedCook, selectedUserId, selectedSaveRecipe, followListUserId, followListType, settingsVisible, scrollY: window.scrollY }
   }
 
   function pushNav() {
@@ -561,6 +561,8 @@ export default function App() {
     if ('selectedSaveRecipe' in prev) setSelectedSaveRecipe(prev.selectedSaveRecipe)
     if ('followListUserId' in prev) setFollowListUserId(prev.followListUserId)
     if ('followListType' in prev) setFollowListType(prev.followListType)
+    // Left from Settings (Import recipes): Back opens Settings again
+    if (prev.settingsVisible) setSettingsVisible(true)
     pendingScrollRef.current = prev.scrollY || 0
     setScreen(prev.screen)
   }
