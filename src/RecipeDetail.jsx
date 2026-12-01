@@ -101,7 +101,20 @@ export default function RecipeDetail({ recipe: initialRecipe, session, onBack, o
   useEffect(() => {
     if (editing) return setBackGuard(() => { setEditing(false); setEditError(null); return true })
     if (editingCookId) return setBackGuard(() => { setEditingCookId(null); setEditCookForm(null); return true })
-  }, [editing, editingCookId])
+    // Mid Log a Cook: Back closes the form and stays on the recipe (asks first if anything's filled in)
+    if (logging) return setBackGuard(() => {
+      const started = verdict || cookNotes.trim() || cookPhotoFiles.length > 0 || Object.values(scores).some(Boolean)
+      if (!started) { closeLogForm(); return true }
+      confirmSheet({ title: 'Discard this cook?', confirmLabel: 'Discard', cancelLabel: 'Keep logging', destructive: true })
+        .then(ok => { if (ok) closeLogForm() })
+      return true
+    })
+  }, [editing, editingCookId, logging, verdict, cookNotes, cookPhotoFiles, scores])
+
+  function closeLogForm() {
+    setLogging(false); setError(null); setCookPhotoFiles([]); setCookPhotoPreviews([])
+    setVerdict(null); setScores({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 }); setCookNotes(''); setShareToFeed(true)
+  }
 
   function openEdit() {
     setEditForm({ title: recipe.title || '', source_name: recipe.source_name || '', source_url: recipe.source_url || '', image_url: recipe.image_url || '', cook_time: recipe.cook_time || '', prep_time: recipe.prep_time || '', difficulty: recipe.difficulty || '', ingredients: recipe.ingredients || '', instructions: recipe.instructions || '', notes: recipe.notes || '', tags: recipe.tags || [] })
@@ -950,7 +963,7 @@ async function saveEditCook() {
 
             <div style={{ display: 'flex', gap: '10px' }}>
               <button onClick={logCook} disabled={saving} style={{ flex: 1, padding: '13px', background: saving ? 'var(--tan)' : 'var(--clay)', color: 'var(--cream)', border: 'none', borderRadius: 'var(--radius-pill)', fontFamily: 'var(--font-body)', fontSize: '13px', fontWeight: '600', cursor: saving ? 'not-allowed' : 'pointer' }}>{uploadingPhotos ? 'Uploading photos...' : saving ? 'Saving...' : 'Save cook'}</button>
-              <button onClick={() => { setLogging(false); setError(null); setCookPhotoFiles([]); setCookPhotoPreviews([]) }} style={{ padding: '13px 20px', background: 'transparent', color: 'var(--muted)', border: '1.5px solid var(--tan)', borderRadius: 'var(--radius-pill)', fontFamily: 'var(--font-body)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>Cancel</button>
+              <button onClick={closeLogForm} style={{ padding: '13px 20px', background: 'transparent', color: 'var(--muted)', border: '1.5px solid var(--tan)', borderRadius: 'var(--radius-pill)', fontFamily: 'var(--font-body)', fontSize: '13px', fontWeight: '600', cursor: 'pointer' }}>Cancel</button>
             </div>
           </div>
         )}

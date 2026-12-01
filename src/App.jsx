@@ -372,6 +372,7 @@ export default function App() {
     let dragging = false
     let last = null
     let velocity = 0
+    let guarded = false
 
     // Touches on pop-ups and floating buttons inside a screen shouldn't start a swipe
     function onFixedLayer(target, root) {
@@ -392,12 +393,14 @@ export default function App() {
 
     function onStart(e) {
       start = null
-      if (e.touches.length !== 1 || !swipeStateRef.current.canSwipe || hasBackGuard()) return
+      if (e.touches.length !== 1 || !swipeStateRef.current.canSwipe) return
       const t = e.touches[0]
       if (t.clientX > EDGE) return
       el = settingsRef.current || swipeRef.current
       if (!el || !el.contains(e.target)) return
       if (onFixedLayer(e.target, el)) return
+      // Editing or mid Log a Cook: the swipe closes that (the screen doesn't slide away)
+      guarded = hasBackGuard()
       start = { x: t.clientX, y: t.clientY }
       last = { x: t.clientX, time: e.timeStamp }
       velocity = 0
@@ -413,6 +416,7 @@ export default function App() {
         if (Math.abs(dy) > 10 && Math.abs(dy) > dx) { start = null; return }
         if (dx < 8) return
         dragging = true
+        if (guarded) { e.preventDefault(); return }
         el.style.transition = 'none'
         el.style.willChange = 'transform'
         el.style.boxShadow = '-10px 0 24px rgba(28,26,23,0.14)'
@@ -420,6 +424,7 @@ export default function App() {
         document.body.style.background = 'var(--parchment)'
       }
       e.preventDefault()
+      if (guarded) return
       const dt = e.timeStamp - last.time
       if (dt > 0) velocity = (t.clientX - last.x) / dt
       last = { x: t.clientX, time: e.timeStamp }
@@ -435,6 +440,10 @@ export default function App() {
       start = null
       dragging = false
       if (!wasDragging) return
+      if (guarded) {
+        if (dx > 60) swipeStateRef.current.goBack()
+        return
+      }
       const width = window.innerWidth
       const goingBack = dx > width / 3 || (dx > 40 && velocity > 0.5)
       target.style.transition = 'transform 0.2s ease-out'
