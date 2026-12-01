@@ -31,7 +31,7 @@ const typeConfig = {
   },
 }
 
-export default function Notifications({ session, onSelectUser, onSelectCook, onSelectSaveCard, onClose, onMarkedRead }) {
+export default function Notifications({ session, onSelectUser, onSelectCook, onSelectSaveCard, onMarkedRead }) {
   const [notifications, setNotifications] = useState([])
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState(false)
@@ -105,11 +105,11 @@ export default function Notifications({ session, onSelectUser, onSelectCook, onS
     setLoading(false)
   }
 
+  // Opens on top of Notifications, so Back comes back here (no stepping back first)
   async function handleTap(n) {
     if (n.type === 'follow_request' || n.type === 'follow_approved') {
-      onClose()
-      setTimeout(() => onSelectUser(n.actor_id), 50)
-    } else if ((n.type === 'like' || n.type === 'comment' || n.type === 'mention') && n.target_id && n.target_type === 'cook') {
+      onSelectUser(n.actor_id)
+    } else if ((n.type === 'like' || n.type === 'comment' || n.type === 'mention' || n.type === 'save') && n.target_id && n.target_type === 'cook') {
       const { data: cook } = await supabase
         .from('cooks')
         .select('*, recipes(*)')
@@ -121,8 +121,9 @@ export default function Notifications({ session, onSelectUser, onSelectCook, onS
           .select('id, full_name, username, avatar_url')
           .eq('id', cook.user_id)
           .single()
-        onClose()
-        setTimeout(() => onSelectCook({ ...cook, profiles: profile }, n.type === 'comment'), 50)
+        onSelectCook({ ...cook, profiles: profile }, n.type === 'comment')
+      } else {
+        toast('That cook was deleted.', { icon: null })
       }
     } else if ((n.type === 'like' || n.type === 'comment' || n.type === 'save' || n.type === 'mention') && n.target_type === 'save') {
       const { data: recipe } = await supabase
@@ -131,11 +132,13 @@ export default function Notifications({ session, onSelectUser, onSelectCook, onS
         .eq('id', n.target_id)
         .single()
       if (recipe) {
-        onClose()
-        setTimeout(() => onSelectSaveCard(recipe, n.type === 'comment'), 50)
+        onSelectSaveCard(recipe, n.type === 'comment')
+      } else {
+        toast('That recipe was removed.', { icon: null })
       }
     } else if (n.type === 'save') {
-      onClose()
+      // Older save notifications with nothing attached: open the person who saved it
+      onSelectUser(n.actor_id)
     }
   }
 

@@ -751,7 +751,6 @@ export default function App() {
           onSelectUser={goToFriendProfile}
           onSelectCook={(cook, toComments) => goToSocialRecipe(cook, toComments)}
           onSelectSaveCard={(recipe, toComments) => goToFriendRecipeDetail(recipe, toComments)}
-          onClose={() => { goBack(); fetchUnreadCount(session.user.id) }}
           onMarkedRead={() => fetchUnreadCount(session.user.id)}
         />
       )}
