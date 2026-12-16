@@ -1,13 +1,13 @@
 import { RECIPE_FORMAT_RULES, RECIPE_FIELDS } from './_recipeFormat.js'
 import { handleCors, requireUser, claimImport, recordImportCost } from './_auth.js'
-import { extractJsonLdRecipe, pageTitle, countSourceSteps, recipeCardStart } from './_jsonLd.js'
+import { pageTitle, looksBlocked, importTextFromHtml } from './_jsonLd.js'
 
 export default async function handler(req, res) {
   if (handleCors(req, res)) return
   if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' })
   if (!(await requireUser(req, res))) return
 
-  const { url } = req.body
+  const { url, page } = req.body
   if (!url) return res.status(400).json({ error: 'URL required' })
 
   try {
@@ -30,6 +30,12 @@ export default async function handler(req, res) {
         .replace(/\s+/g, ' ')
         .trim()
         .slice(0, 60000)
+    } else if (page && typeof page.text === 'string' && page.text.trim()) {
+      // The iPhone app already read the page from the user's phone (sites like
+      // NYT and Food Network turn our server away but let phones in)
+      text = page.text.slice(0, 60000)
+      sourceSteps = Number(page.sourceSteps) || 0
+      console.log('extract-recipe-url', JSON.stringify({ host: new URL(url).hostname, readOnPhone: true, chars: text.length }))
     } else {
       // Generic fetch for all other URLs
       const pageRes = await fetch(url, {
@@ -39,38 +45,21 @@ export default async function handler(req, res) {
         }
       })
       const html = await pageRes.text()
-      const recipeData = extractJsonLdRecipe(html)
+      const read = importTextFromHtml(html)
       // Private note in the Vercel logs so we can see what each site sent back
       console.log('extract-recipe-url', JSON.stringify({
         host: new URL(url).hostname,
         status: pageRes.status,
         bytes: html.length,
         title: pageTitle(html),
-        foundRecipeData: !!recipeData,
+        foundRecipeData: !!read.recipeData,
       }))
       // The site turned our server away (like NYT and Food Network): say so, skip the AI call
-      if (!recipeData && ([401, 403, 429].includes(pageRes.status) || /access denied|are you a robot|just a moment/i.test(pageTitle(html)))) {
+      if (!read.recipeData && looksBlocked(pageRes.status, html)) {
         return res.status(200).json({ error: true, blocked: true, message: 'site blocked' })
       }
-      if (recipeData) {
-        sourceSteps = countSourceSteps(recipeData.recipeInstructions)
-        text = `Structured recipe data from the page (times may be written like PT1H30M, meaning 1 hr 30 min):\n${JSON.stringify(recipeData)}`.slice(0, 60000)
-      } else {
-        // No recipe data: read the page text. On long pages, start from the
-        // recipe card if there is one, so stories and comments don't push the
-        // steps past the cap
-        const toText = h => h
-          .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
-          .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
-          .replace(/<svg[^>]*>[\s\S]*?<\/svg>/gi, '')
-          .replace(/<[^>]+>/g, ' ')
-          .replace(/\s+/g, ' ')
-          .trim()
-        text = toText(html)
-        const cardAt = recipeCardStart(html)
-        if (text.length > 60000 && cardAt > 0) text = toText(html.slice(cardAt))
-        text = text.slice(0, 60000)
-      }
+      text = read.text
+      sourceSteps = read.sourceSteps
     }
 
     const claim = await claimImport(req, res, 'url')

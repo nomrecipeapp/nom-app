@@ -88,3 +88,48 @@ export function pageTitle(html) {
   const m = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i)
   return m ? m[1].replace(/\s+/g, ' ').trim().slice(0, 120) : ''
 }
+
+// True when a page is a "go away" page instead of the real thing
+// (NYT and Food Network do this to servers)
+export function looksBlocked(status, html) {
+  return [401, 403, 429].includes(status) || /access denied|are you a robot|just a moment/i.test(pageTitle(html || ''))
+}
+
+function toText(h) {
+  return h
+    .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, '')
+    .replace(/<style[^>]*>[\s\S]*?<\/style>/gi, '')
+    .replace(/<svg[^>]*>[\s\S]*?<\/svg>/gi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+// What the AI importer reads from a page: the site's clean recipe data if it
+// has some, otherwise the page text (starting from the recipe card on long pages).
+// Shared by the server and the iPhone app, so both read pages the same way.
+export function importTextFromHtml(html) {
+  const recipeData = extractJsonLdRecipe(html)
+  if (recipeData) {
+    return {
+      recipeData,
+      sourceSteps: countSourceSteps(recipeData.recipeInstructions),
+      text: `Structured recipe data from the page (times may be written like PT1H30M, meaning 1 hr 30 min):\n${JSON.stringify(recipeData)}`.slice(0, 60000),
+    }
+  }
+  let text = toText(html)
+  const cardAt = recipeCardStart(html)
+  if (text.length > 60000 && cardAt > 0) text = toText(html.slice(cardAt))
+  return { recipeData: null, sourceSteps: 0, text: text.slice(0, 60000) }
+}
+
+// The page's share photo (og:image), or the recipe data's photo
+export function pageImage(html) {
+  const m = html.match(/<meta[^>]+property=["']og:image["'][^>]*>/i)
+  const c = m && m[0].match(/content=["']([^"']+)["']/i)
+  if (c) return c[1].replace(/&amp;/g, '&')
+  const img = findJsonLdRecipeNode(html)?.image
+  const first = Array.isArray(img) ? img[0] : img
+  const src = typeof first === 'string' ? first : first?.url
+  return src || null
+}

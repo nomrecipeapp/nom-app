@@ -2,8 +2,10 @@
 // Asks the AI importer and Spoonacular at the same time, trusts the AI first
 // (Spoonacular sometimes grabs the wrong recipe on busy pages), and throws
 // out anything that looks like an error page (sites like NYT block servers).
+// In the iPhone app, if a site blocks our server, the phone reads the page instead.
 import { apiPost } from './api'
 import { countSteps, missingStepsReason } from './recipeCheck'
+import { readPageOnPhone } from './phoneFetch'
 
 function formatMinutes(mins) {
   const h = Math.floor(mins / 60), m = mins % 60
@@ -46,14 +48,20 @@ export function friendlySiteName(url) {
 export async function importRecipeFromUrl(url, hint = 'Try a screenshot with From photo instead.') {
   let blocked = false
   let limitMessage = null
-  const aiPromise = apiPost('/api/extract-recipe-url', { url })
-    .then(r => r.json())
-    .then(d => {
-      if (d?.blocked) blocked = true
-      if (d?.limitReached) limitMessage = d
-      return d && !d.error ? d : null
-    })
-    .catch(() => null)
+  let phonePage = null
+  const aiPromise = (async () => {
+    const ask = body => apiPost('/api/extract-recipe-url', body).then(r => r.json())
+    let d = await ask({ url })
+    // Only if the site turned our server away: in the iPhone app, the user's
+    // phone reads the page and we try again with its copy (null on the website)
+    if (d?.blocked) {
+      phonePage = await readPageOnPhone(url)
+      if (phonePage) d = await ask({ url, page: { text: phonePage.text, sourceSteps: phonePage.sourceSteps } })
+    }
+    if (d?.blocked) blocked = true
+    if (d?.limitReached) limitMessage = d
+    return d && !d.error ? d : null
+  })().catch(() => null)
 
   const spoonPromise = apiPost('/api/spoonacular-extract', { url })
     .then(async r => ({ status: r.status, data: await r.json() }))
@@ -110,8 +118,9 @@ export async function importRecipeFromUrl(url, hint = 'Try a screenshot with Fro
   if (spoonOk && !cookTime && data.readyInMinutes) cookTime = formatMinutes(data.readyInMinutes)
   if (spoonOk && !prepTime && data.preparationMinutes > 0) prepTime = formatMinutes(data.preparationMinutes)
 
-  // Image: Spoonacular's if it found the same page, otherwise the page's share image
+  // Image: Spoonacular's if it found the same page, then the photo the phone saw, then the page's share image
   let imageUrl = (spoonOk && data.image && !isGenericImage(data.image)) ? data.image : null
+  if (!imageUrl && phonePage?.image && !isGenericImage(phonePage.image)) imageUrl = phonePage.image
   if (!imageUrl) {
     try {
       const ogRes = await apiPost('/api/fetch-og-image', { url })
