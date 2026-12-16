@@ -163,6 +163,9 @@ export async function myRecipeForCook(cook, myId) {
     tags: [], status: 'want_to_make',
     canonical_id: recipe.canonical_id || crypto.randomUUID(),
     saved_from_recipe_id: recipe.id,
+    // Silent like bulk imports: no "saved a recipe" card in Feeds or Activity.
+    // The cook they're about to log (tagging the friend back) is the news.
+    imported_from: 'log_it_too',
   }).select().single()
   if (error) return null
   return saved

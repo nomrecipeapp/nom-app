@@ -2,7 +2,7 @@
 // save recipes (with photos), and bring in pasted links a few at a time.
 //
 // Imported recipes are saved as Want to Make with:
-//   imported_from: 'paprika' | 'links'   (keeps them out of friends' Feeds)
+//   imported_from: 'paprika' | 'links'   (keeps them out of friends' Feeds; Log It Too uses 'log_it_too')
 //   needs_look:    a reason, when the recipe looks incomplete (shows in the
 //                  Cookbook's Needs a look filter until the recipe is edited)
 import { supabase } from './supabase'

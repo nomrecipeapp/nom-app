@@ -276,8 +276,8 @@ export function ActivityList({ items, engagement, onSelectCook, onSelectSave, on
               )}
               <div style={{ fontFamily: 'var(--font-display)', fontSize: '16px', fontWeight: '500', color: 'var(--ink)', marginBottom: '4px' }}>{recipe.title}</div>
               <div style={{ fontSize: '11px', color: 'var(--muted)' }}>{new Date(item.cooked_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</div>
+              <CookedWith people={cookTags[item.id]} style={{ marginTop: '6px' }} />
               {item.notes && <div style={{ fontSize: '13px', color: 'var(--charcoal)', lineHeight: '1.55', fontStyle: 'italic', marginTop: '8px' }}>"{item.notes}"</div>}
-              <CookedWith people={cookTags[item.id]} style={{ marginTop: '8px' }} />
             </div>
             <Engagement eng={eng} onComment={() => onOpenComments && onOpenComments(item)} />
           </div>

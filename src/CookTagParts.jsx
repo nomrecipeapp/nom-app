@@ -108,6 +108,29 @@ export function TagPicker({ myId, value = [], onChange, alsoIds = [] }) {
 }
 
 // "Cooked with Maya and Josh" under a cook. Names open their profile when onSelectUser is given.
+// For a card's name line: "You with Josh", "Maya with Josh and Leo", "Sam with Josh, Leo and 2 others".
+// Names tap through to the person; "with" stays quiet so the owner's name leads.
+export function WithNames({ people, meId, onSelectUser }) {
+  if (!people || people.length === 0) return null
+  const shown = people.length > 3 ? people.slice(0, 2) : people
+  const others = people.length - shown.length
+  const nameStyle = { background: 'none', border: 'none', padding: 0, font: 'inherit', fontWeight: '600', color: 'var(--ink)', cursor: onSelectUser ? 'pointer' : 'default' }
+  return (
+    <span style={{ fontWeight: '400', color: 'var(--muted)' }}>
+      {' '}with{' '}
+      {shown.map((p, i) => (
+        <span key={p.id}>
+          {i > 0 && (i === shown.length - 1 && others === 0 ? ' and ' : ', ')}
+          {onSelectUser
+            ? <button type="button" onClick={e => { e.stopPropagation(); onSelectUser(p.id) }} style={nameStyle}>{p.id === meId ? 'you' : firstNameOf(p)}</button>
+            : <span style={nameStyle}>{p.id === meId ? 'you' : firstNameOf(p)}</span>}
+        </span>
+      ))}
+      {others > 0 && <> and {others} others</>}
+    </span>
+  )
+}
+
 export function CookedWith({ people, meId, onSelectUser, style }) {
   if (!people || people.length === 0) return null
   const shown = people.length > 3 ? people.slice(0, 2) : people
