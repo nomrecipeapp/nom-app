@@ -15,7 +15,7 @@ import { TakeSummary, TakeCard, CircleCooksCard, RecipeHeader, RecipeBody, Share
 import { shareLink, markShared } from './sharedLink'
 import { verdictOptions, scrollToRef, roundIconBtn, shortDate } from './recipeStyle'
 import { TagPicker, CookedWith } from './CookTagParts'
-import { useCookTags, saveCookTags } from './cookTags'
+import { useCookTags, saveCookTags, tagIdsForCook } from './cookTags'
 
 const nuanceCategories = [
   { key: 'flavor', label: 'Flavor' },
@@ -38,7 +38,7 @@ const YourTake = forwardRef(function YourTake({ cook, times, onSeeAll, cookedWit
   )
 })
 
-export default function RecipeDetail({ recipe: initialRecipe, session, onBack, onUpdate, onSelectUser, startLogging = false, initialTagIds }) {
+export default function RecipeDetail({ recipe: initialRecipe, session, onBack, onUpdate, onSelectUser, startLogging = false, initialTagIds, editCookId, onEditCookDone }) {
   const [recipe, setRecipe] = useState(initialRecipe)
   // "Log it too" opens straight into Log a Cook with the friend already tagged
   const [logging, setLogging] = useState(startLogging)
@@ -338,6 +338,28 @@ export default function RecipeDetail({ recipe: initialRecipe, session, onBack, o
     onUpdate()
     setDeletingCookId(null)
   }
+
+  // Opened from Edit on your own cook page: open that cook's editor once it and its tags load,
+  // then go back to the cook page when the editor closes (Save, Cancel or Back)
+  const editOnOpenRef = useRef(editCookId || null)
+  const editOpenedRef = useRef(false)
+  useEffect(() => {
+    if (!editOnOpenRef.current || editOpenedRef.current) return
+    const target = cooks.find(c => c.id === editOnOpenRef.current)
+    if (!target) return
+    editOpenedRef.current = true
+    // Read who's tagged first, so saving doesn't treat existing tags as new (and re-notify)
+    tagIdsForCook(target.id).then(ids => {
+      startEditCook(target)
+      setEditCookForm(f => f && { ...f, tagIds: ids, prevTagIds: ids })
+    })
+  }, [cooks]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (editOpenedRef.current && !editingCookId && editOnOpenRef.current) {
+      editOnOpenRef.current = null
+      onEditCookDone && onEditCookDone()
+    }
+  }, [editingCookId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function startEditCook(cook) {
   setEditingCookId(cook.id)

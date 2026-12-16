@@ -257,7 +257,15 @@ export function RecipeBody({ recipe }) {
   )
 }
 
-// Share and "more" buttons in the round style used on your recipe page
+// Edit, Share and "more" buttons in the round style used on your recipe page
+export function EditButton({ onClick, label = 'Edit' }) {
+  return (
+    <button aria-label={label} onClick={onClick} style={roundIconBtn}>
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--charcoal)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16z" /></svg>
+    </button>
+  )
+}
+
 export function ShareButton({ onClick }) {
   return (
     <button aria-label="Share" onClick={onClick} style={roundIconBtn}>

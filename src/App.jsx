@@ -82,10 +82,13 @@ export default function App() {
   const [cookbookKey, setCookbookKey] = useState(0)
   // "Log it too": open my copy of the recipe straight into Log a Cook, with the friend tagged
   const [logItToo, setLogItToo] = useState(null) // { recipeId, tagIds }
-  // RecipeDetail only reads it when it opens, so clear it right after (Back later won't reopen the form)
+  // Edit on your own cook page: { recipeId, cookId } for RecipeDetail to open that cook's editor
+  const [editCookOnOpen, setEditCookOnOpen] = useState(null)
+  // RecipeDetail only reads these when it opens, so clear them right after (Back later won't reopen the form)
   useEffect(() => {
     if (logItToo && screen === 'recipe') setLogItToo(null)
-  }, [logItToo, screen])
+    if (editCookOnOpen && screen === 'recipe') setEditCookOnOpen(null)
+  }, [logItToo, editCookOnOpen, screen])
   const [prefillInviteCode, setPrefillInviteCode] = useState('')
   const [startOnWaitlist, setStartOnWaitlist] = useState(false)
   const [startOnSignup, setStartOnSignup] = useState(false)
@@ -572,6 +575,13 @@ export default function App() {
     if (prev.settingsVisible) setSettingsVisible(true)
     pendingScrollRef.current = prev.scrollY || 0
     setScreen(prev.screen)
+    // Back on a cook page: reload the cook, in case it was edited meanwhile
+    if (prev.screen === 'socialRecipe' && prev.selectedCook?.id) {
+      const cookId = prev.selectedCook.id
+      supabase.from('cooks').select('*, recipes(*), profiles(id, full_name, username, avatar_url, is_private)')
+        .eq('id', cookId).maybeSingle()
+        .then(({ data }) => { if (data) setSelectedCook(c => (c?.id === cookId ? data : c)) })
+    }
   }
 
   function goToFriendRecipeDetail(recipe, toComments = false) {
@@ -610,6 +620,13 @@ export default function App() {
     }
     setSelectedUserId(userId)
     setScreen('friendProfile')
+  }
+
+  // Edit on your own cook page: open the recipe with that cook's Edit Cook form,
+  // and come back to the cook page when it closes
+  function editCookFromCookPage(recipeId, cookId) {
+    setEditCookOnOpen({ recipeId, cookId })
+    goToRecipeFromId(recipeId)
   }
 
   async function goToRecipeFromId(recipeId) {
@@ -847,6 +864,8 @@ export default function App() {
           session={session}
           startLogging={logItToo?.recipeId === selectedRecipe.id}
           initialTagIds={logItToo?.recipeId === selectedRecipe.id ? logItToo.tagIds : undefined}
+          editCookId={editCookOnOpen?.recipeId === selectedRecipe.id ? editCookOnOpen.cookId : undefined}
+          onEditCookDone={goBack}
           onBack={goBack}
           onSelectUser={goToFriendProfile}
           onUpdate={async () => {
@@ -866,6 +885,7 @@ export default function App() {
           isOwner={selectedCook.user_id === session.user.id}
           onViewInCookbook={goToRecipeFromId}
           onLogItToo={startLogItToo}
+          onEditCook={editCookFromCookPage}
         />
       )}
 

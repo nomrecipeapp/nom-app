@@ -8,7 +8,7 @@ import { IconCheck, IconChevronRight, IconX, IconPlus, IconUsers } from './icons
 import FloatingAction from './FloatingAction'
 import { toast, LoadError } from './ui'
 import { useScrollToComments } from './useScrollToComments'
-import { RecipeHeader, RecipeBody, RecipeHero, ShareButton, MoreButton, PersonRow, TakeSummary, TakeCard, CircleCooksCard } from './RecipeParts'
+import { RecipeHeader, RecipeBody, RecipeHero, EditButton, ShareButton, MoreButton, PersonRow, TakeSummary, TakeCard, CircleCooksCard } from './RecipeParts'
 import { shareLink, markShared } from './sharedLink'
 import { shortDate, scrollToRef } from './recipeStyle'
 import { tap, success } from './haptics'
@@ -35,7 +35,7 @@ function renderCommentBody(body, onSelectUser, profiles) {
   })
 }
 
-export default function SocialRecipeDetail({ cook, session, onBack, onSelectUser, scrollToComments, isOwner, onViewInCookbook, onLogItToo }) {
+export default function SocialRecipeDetail({ cook, session, onBack, onSelectUser, scrollToComments, isOwner, onViewInCookbook, onLogItToo, onEditCook }) {
   // Who this cook was cooked with, and whether that includes me
   const [tagRefresh, setTagRefresh] = useState(0)
   const [removingTag, setRemovingTag] = useState(false)
@@ -482,6 +482,9 @@ export default function SocialRecipeDetail({ cook, session, onBack, onSelectUser
 
       <div style={{ padding: '24px 24px 0' }}>
         <RecipeHeader recipe={recipe}>
+          {isOwner && onEditCook && cook.recipe_id && (
+            <EditButton label="Edit cook" onClick={() => onEditCook(cook.recipe_id, cook.id)} />
+          )}
           <ShareButton onClick={() => {
             const fullUrl = shareLink('cook', cook.id)
             if (cook.user_id === session.user.id) markShared('cook', cook.id)
