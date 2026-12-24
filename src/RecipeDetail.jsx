@@ -15,6 +15,8 @@ import { TakeSummary, TakeCard, CircleCooksCard, RecipeHeader, RecipeBody, Share
 import { shareLink, markShared } from './sharedLink'
 import { verdictOptions, scrollToRef, roundIconBtn, shortDate } from './recipeStyle'
 import { TagPicker, CookedWith } from './CookTagParts'
+import CookDateField from './CookDateField'
+import { cookedAtFor, dayKey, todayKey } from './cookDates'
 import { useCookTags, saveCookTags, tagIdsForCook } from './cookTags'
 
 const nuanceCategories = [
@@ -50,6 +52,7 @@ export default function RecipeDetail({ recipe: initialRecipe, session, onBack, o
   const [verdict, setVerdict] = useState(null)
   const [scores, setScores] = useState({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 })
   const [cookNotes, setCookNotes] = useState('')
+  const [cookedOn, setCookedOn] = useState('') // the day they made it, '' = today
   const [shareToFeed, setShareToFeed] = useState(true)
   const [saving, setSaving] = useState(false)
   const [savingEdit, setSavingEdit] = useState(false)
@@ -130,7 +133,7 @@ export default function RecipeDetail({ recipe: initialRecipe, session, onBack, o
 
   function closeLogForm() {
     setLogging(false); setError(null); setCookPhotoFiles([]); setCookPhotoPreviews([])
-    setVerdict(null); setScores({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 }); setCookNotes(''); setShareToFeed(true)
+    setVerdict(null); setScores({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 }); setCookNotes(''); setCookedOn(''); setShareToFeed(true)
     setTagIds([])
   }
 
@@ -370,6 +373,8 @@ export default function RecipeDetail({ recipe: initialRecipe, session, onBack, o
     would_share: cook.would_share || 0,
     true_to_recipe: cook.true_to_recipe || 0,
     notes: cook.notes || '',
+    cookedOn: cook.cooked_at ? dayKey(cook.cooked_at) : '',
+    cookedAt: cook.cooked_at,
     existingPhotos: cook.photo_urls || [],
     tagIds: (cookTags[cook.id] || []).map(p => p.id),
     prevTagIds: (cookTags[cook.id] || []).map(p => p.id),
@@ -413,6 +418,7 @@ async function saveEditCook() {
       true_to_recipe: editCookForm.true_to_recipe || null,
       notes: editCookForm.notes || null,
       photo_urls: allPhotos.length > 0 ? allPhotos : null,
+      cooked_at: cookedAtFor(editCookForm.cookedOn || todayKey(), editCookForm.cookedAt),
     }).eq('id', editingCookId)
     if (cookUpdateError) throw new Error(cookUpdateError.message)
 
@@ -470,6 +476,7 @@ async function saveEditCook() {
       true_to_recipe: scores.true_to_recipe || null,
       notes: cookNotes || null,
       photo_urls: photoUrls.length > 0 ? photoUrls : null,
+      cooked_at: cookedAtFor(cookedOn),
       ...(shareToFeed ? {} : { shared_to_feed: false }),
     }).select('id').single()
 
@@ -490,6 +497,7 @@ async function saveEditCook() {
     setVerdict(null)
     setScores({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 })
     setCookNotes('')
+    setCookedOn('')
     setShareToFeed(true)
     setTagIds([])
     setCookPhotoFiles([])
@@ -612,6 +620,8 @@ async function saveEditCook() {
                 </button>
               </div>
             </div>
+
+            <CookDateField value={editCookForm.cookedOn} onChange={day => setEditCookForm(f => ({ ...f, cookedOn: day }))} />
 
             {/* Verdict */}
             <div>
@@ -977,6 +987,10 @@ async function saveEditCook() {
                   <span style={{ fontSize: '13px', fontWeight: '600', color: 'var(--muted)' }}>Add photos</span>
                 </button>
               )}
+            </div>
+
+            <div style={{ marginBottom: '24px' }}>
+              <CookDateField value={cookedOn} onChange={setCookedOn} />
             </div>
 
             <div style={{ fontSize: '11px', fontWeight: '600', letterSpacing: '0.12em', textTransform: 'uppercase', color: 'var(--muted)', marginBottom: '16px' }}>The verdict</div>

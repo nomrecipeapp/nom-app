@@ -7,7 +7,11 @@ import { shrinkImage } from './shrinkImage'
 import { unregisterPush } from './push'
 import { LoadError } from './ui'
 import { FollowCounts, StatsStrip, ProfileTabs, StatsSkeleton, StatsLists, ActivityList } from './ProfileParts'
+import CookCalendar from './CookCalendar'
 import { fetchActivity, recentByRecipe, PROFILE_FIELDS } from './profileData'
+
+// Opening a cook from the calendar and coming Back lands on the same day
+let calendarReturnDay = null
 
 export default function Profile({ session, onBack, onSelectRecipe, onSelectCook, onSelectSave, onViewFollowList, externalEditing, onEditingDone, onViewCookbook, onAddRecipe, onLogNewCook }) {
   const [profile, setProfile] = useState({ full_name: '', username: '', avatar_url: null })
@@ -23,7 +27,8 @@ export default function Profile({ session, onBack, onSelectRecipe, onSelectCook,
   const [topRated, setTopRated] = useState([])
   const [wantToMake, setWantToMake] = useState([])
   const [listsLoading, setListsLoading] = useState(true)
-  const [activeTab, setActiveTab] = useState('stats')
+  const [calendarDay] = useState(() => calendarReturnDay)
+  const [activeTab, setActiveTab] = useState(calendarDay ? 'calendar' : 'stats')
   const [activityFeed, setActivityFeed] = useState([])
   const [activityEngagement, setActivityEngagement] = useState({})
   const [activityLoading, setActivityLoading] = useState(false)
@@ -32,7 +37,7 @@ export default function Profile({ session, onBack, onSelectRecipe, onSelectCook,
   const avatarInputRef = useRef(null)
   const [avatarUploading, setAvatarUploading] = useState(false)
 
-  useEffect(() => { loadAll() }, [])
+  useEffect(() => { calendarReturnDay = null; loadAll() }, [])
 
   // If the basics can't load (usually no connection), show "Couldn't load" instead
   // of a blank "Your Name" profile with zeros and a "starts here" empty state.
@@ -303,7 +308,7 @@ export default function Profile({ session, onBack, onSelectRecipe, onSelectCook,
         <StatsStrip saved={stats === null ? null : stats.saved} cooked={stats === null ? null : stats.cooked}
           onSaved={() => onViewCookbook && onViewCookbook('All')} onCooked={() => onViewCookbook && onViewCookbook('Cooked')} />
 
-        <ProfileTabs tabs={[{ id: 'stats', label: 'Stats' }, { id: 'activity', label: 'Activity' }]} active={activeTab} onChange={tab => {
+        <ProfileTabs tabs={[{ id: 'stats', label: 'Stats' }, { id: 'activity', label: 'Activity' }, { id: 'calendar', label: 'Calendar' }]} active={activeTab} onChange={tab => {
           setActiveTab(tab)
           if (tab === 'activity' && !activityLoaded) {
             setActivityLoaded(true)
@@ -336,6 +341,14 @@ export default function Profile({ session, onBack, onSelectRecipe, onSelectCook,
               <ActivityList items={activityFeed} engagement={activityEngagement} onSelectCook={cook => onSelectCook(cook)} onSelectSave={onSelectRecipe}
                 onOpenComments={item => item._type === 'save' ? onSelectSave && onSelectSave(item, true) : onSelectCook(item, true)} />
             )}
+          </div>
+        )}
+
+        {activeTab === 'calendar' && (
+          <div style={{ padding: '0 20px' }}>
+            <CookCalendar userId={session.user.id} initialDay={calendarDay}
+              empty={stats && <EmptyState {...startRecordEmpty()} />}
+              onSelectCook={(cook, day) => { calendarReturnDay = day; onSelectCook({ ...cook, profiles: profile }) }} />
           </div>
         )}
 

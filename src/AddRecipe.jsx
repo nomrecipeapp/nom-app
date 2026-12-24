@@ -1,6 +1,8 @@
 import SectionTextarea from './SectionTextarea'
 import { ShareToFeedToggle } from './ui'
 import { TagPicker } from './CookTagParts'
+import CookDateField from './CookDateField'
+import { cookedAtFor } from './cookDates'
 import { saveCookTags } from './cookTags'
 import { openLink } from './openLink'
 import { maybeAskForRating } from './rating'
@@ -85,6 +87,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
   const [availableTags, setAvailableTags] = useState(PRESET_TAGS)
   const [scores, setScores] = useState({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 })
   const [cookNotes, setCookNotes] = useState('')
+  const [cookedOn, setCookedOn] = useState('') // the day they made it, '' = today
   const [shareToFeed, setShareToFeed] = useState(true)
   const [tagIds, setTagIds] = useState([])
 
@@ -127,6 +130,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
         setVerdict(d.verdict || null)
         if (d.scores) setScores(d.scores)
         setCookNotes(d.cookNotes || '')
+        setCookedOn(d.cookedOn || '')
         setShareToFeed(d.shareToFeed !== false)
         setTagIds(Array.isArray(d.tagIds) ? d.tagIds : [])
         setRestoredDraft(true)
@@ -144,7 +148,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
   const draft = !draftReady ? null : !hasDraft ? false : {
     open: true, mode, url, recipe: keepableRecipe, importCheck, stepsCheckDismissed,
     title, sourceName, cookTime, prepTime, difficulty, ingredients, instructions, notes,
-    manualLogCook, verdict, scores, cookNotes, shareToFeed, tagIds,
+    manualLogCook, verdict, scores, cookNotes, cookedOn, shareToFeed, tagIds,
   }
   const finishDraft = useSaveState(draftKey, draft)
 
@@ -168,7 +172,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
     setIngredients(''); setInstructions(''); setNotes('')
     setManualLogCook(startLogging); setVerdict(null)
     setScores({ flavor: 0, effort: 0, would_share: 0, true_to_recipe: 0 })
-    setCookNotes(''); setShareToFeed(true); setTagIds([])
+    setCookNotes(''); setCookedOn(''); setShareToFeed(true); setTagIds([])
     setCookPhotoFiles([]); setCookPhotoPreviews([])
     setPhotoPreview(null); setDuplicate(null); setError(null); setImportIssue(null)
     setRestoredDraft(false)
@@ -461,6 +465,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
         true_to_recipe: scores.true_to_recipe || null,
         notes: cookNotes || null,
         photo_urls: cookPhotoUrls.length > 0 ? cookPhotoUrls : null,
+        cooked_at: cookedAtFor(cookedOn),
         ...(shareToFeed ? {} : { shared_to_feed: false }),
       }).select('id').single()
       if (newCook && tagIds.length > 0) {
@@ -579,6 +584,7 @@ export default function AddRecipe({ session, onSave, onCancel, onOpenImport, sta
           ))}
         </div>
       </div>
+      <CookDateField value={cookedOn} onChange={setCookedOn} />
       <div>
         <label style={labelStyle}>Cook notes</label>
         <textarea value={cookNotes} onChange={e => setCookNotes(e.target.value)}
