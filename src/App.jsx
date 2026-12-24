@@ -257,6 +257,23 @@ export default function App() {
   }, [session?.user?.id, onboardingComplete])
   useEffect(() => { if (screen === 'notifications') clearBadge() }, [screen])
 
+  // Count "opened Nom today" once a day per person, for the Admin page (usage_days in Supabase)
+  const lastOpenDayRef = useRef(null)
+  useEffect(() => {
+    const userId = session?.user?.id
+    if (!userId || !onboardingComplete) return
+    async function logOpen() {
+      const today = `${userId} ${new Date().toDateString()}`
+      if (document.visibilityState !== 'visible' || lastOpenDayRef.current === today) return
+      lastOpenDayRef.current = today
+      const { error } = await supabase.rpc('log_open')
+      if (error) lastOpenDayRef.current = null // offline: try again next time Nom comes back
+    }
+    logOpen()
+    document.addEventListener('visibilitychange', logOpen)
+    return () => document.removeEventListener('visibilitychange', logOpen)
+  }, [session?.user?.id, onboardingComplete])
+
   useEffect(() => {
     if (!session) return
     fetchUnreadCount(session.user.id)
