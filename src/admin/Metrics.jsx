@@ -1,10 +1,11 @@
-// Metrics tab: pick dates, see who opened Nom and what they did. Every number opens
-// the people behind it, and every person opens their own timeline.
+// Metrics tab: a dashboard you can click around in. Pick dates, then tap any number, bar or row
+// and everything else narrows to those people (tap it again to clear). Tap a name for their timeline.
+// Counts are people, since Nom is small enough that names say more than percents.
 // Data: admin_engagement() in supabase/sql/2026-12-24-admin-engagement.sql
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../supabase.js'
 import { TZ, shortDate, ago, personName, plural, card, label, inputStyle } from './adminBits.js'
-import { Button, Chip, Stat, Pills, SectionTitle, ErrorNote, Switch } from './parts.jsx'
+import { Button, Chip, Pills, ErrorNote, Switch } from './parts.jsx'
 
 const DAY = 86400000
 const FIRST_DAY = '2026-01-01' // before Nom's first sign-up
@@ -86,7 +87,7 @@ async function fetchEngagement(from, to, userId) {
   throw new Error(error.message)
 }
 
-// ── Rows ──
+// ── Lists ──
 function Row({ main, sub, right, onClick, first }) {
   const inner = (
     <>
@@ -122,7 +123,6 @@ function CopyEmails({ list }) {
   return <Button kind="quiet" small onClick={copy}>{state || `Copy ${plural(emails.length, 'email')}`}</Button>
 }
 
-// ── Panel contents ──
 const EVENT_PAGE = 100
 
 function EventList({ events, usersById, onPerson }) {
@@ -148,45 +148,9 @@ function EventList({ events, usersById, onPerson }) {
   )
 }
 
-// People behind a number: by person, or everything that happened
-function EventsPanel({ events, usersById, onPerson }) {
-  const [view, setView] = useState('people')
-  const rows = useMemo(() => {
-    const byUser = new Map()
-    events.forEach(e => byUser.has(e.u) ? byUser.get(e.u).push(e) : byUser.set(e.u, [e]))
-    return [...byUser].map(([id, list]) => ({ user: usersById.get(id), list })).sort((a, b) => b.list.length - a.list.length)
-  }, [events, usersById])
-  return (
-    <>
-      <Pills value={view} onChange={setView} options={[['people', `People (${rows.length})`], ['events', `Everything (${events.length})`]]} />
-      {view === 'events' ? <EventList events={events} usersById={usersById} onPerson={onPerson} />
-        : rows.length === 0 ? <Nothing>Nobody in these dates.</Nothing>
-          : rows.map(({ user, list }, i) => (
-            <Row key={user.id} first={i === 0} main={personName(user)} sub={summarize(list)} right={ago(list[0].at)} onClick={() => onPerson(user.id)} />
-          ))}
-    </>
-  )
-}
-
 const lastLine = (u) => u.last_kind ? `Last: ${KINDS[u.last_kind][0].toLowerCase().replace('nom', 'Nom').replace('cookbook', 'Cookbook').replace(/\bai\b/, 'AI')}, ${ago(u.last_seen)}` : 'No activity yet'
 
-// A plain list of people, in one or more groups
-function GroupPanel({ groups, onPerson }) {
-  const [picked, setPicked] = useState(groups[0].name)
-  const group = groups.find(g => g.name === picked) || groups[0]
-  return (
-    <>
-      {groups.length > 1 && <Pills value={group.name} onChange={setPicked} options={groups.map(g => [g.name, `${g.name} (${g.list.length})`])} />}
-      <CopyEmails key={group.name} list={group.list} />
-      <div style={{ marginTop: '8px' }}>
-        {group.list.length === 0 ? <Nothing>Nobody here.</Nothing> : group.list.map((u, i) => (
-          <Row key={u.id} first={i === 0} main={personName(u)} sub={`${plural(u.recipes, 'recipe')}, ${plural(u.cooks, 'cook')} · ${lastLine(u)}`} right={`Joined ${shortDate(u.joined_at)}`} onClick={() => onPerson(u.id)} />
-        ))}
-      </div>
-    </>
-  )
-}
-
+// One person: who they are and everything they did
 function PersonPanel({ user, events, rangeText }) {
   const [view, setView] = useState('range')
   const [allTime, setAllTime] = useState(null)
@@ -221,8 +185,8 @@ function PersonPanel({ user, events, rangeText }) {
   )
 }
 
-// Slides over the page. Each tap adds a level, so Back returns to the list you came from.
-function Panel({ title, sub, canGoBack, onBack, onClose, children }) {
+// Slides over the page
+function Panel({ title, onClose, children }) {
   const ref = useRef(null)
   useEffect(() => {
     const before = document.body.style.overflow
@@ -238,21 +202,90 @@ function Panel({ title, sub, canGoBack, onBack, onClose, children }) {
         width: '100%', maxWidth: '460px', height: '100%', overflowY: 'auto', background: 'var(--warm-white)', outline: 'none',
         padding: 'calc(var(--safe-top) + 16px) 20px calc(var(--safe-bottom) + 40px)',
       }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '14px' }}>
-          {canGoBack ? <Button kind="quiet" small onClick={onBack}>Back</Button> : <span />}
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '14px' }}>
           <Button kind="quiet" small onClick={onClose}>Close</Button>
         </div>
         <div style={{ fontFamily: 'var(--font-display)', fontSize: '24px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1.2 }}>{title}</div>
-        {sub && <div style={{ fontSize: '13px', color: 'var(--muted)', margin: '4px 0 16px', lineHeight: 1.5 }}>{sub}</div>}
-        {!sub && <div style={{ height: '8px' }} />}
+        <div style={{ height: '8px' }} />
         {children}
       </div>
     </div>
   )
 }
 
-// ── Active people chart. Dark = did something, light = only looked. Tap a bar for names. ──
-function ActiveChart({ events, from, to, onPick }) {
+// ── Dashboard pieces ──
+const css = `
+  .nm-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 12px; align-items: stretch; }
+  .nm-2 { grid-column: span 2; } .nm-4 { grid-column: span 4; } .nm-5 { grid-column: span 5; }
+  .nm-7 { grid-column: span 7; } .nm-8 { grid-column: span 8; }
+  .nm-scroll { overflow: auto; max-height: 760px; }
+  @media (max-width: 900px) {
+    .nm-4, .nm-5, .nm-7, .nm-8 { grid-column: span 12; }
+    .nm-2 { grid-column: span 6; }
+    .nm-scroll { max-height: 480px; }
+  }
+`
+
+function Card({ title, note, right, size, children, flush }) {
+  return (
+    <section className={size} style={{ ...card, borderRadius: 'var(--radius-sm)', padding: flush ? '16px 0 12px' : '16px 18px', minWidth: 0 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '6px 12px', padding: flush ? '0 18px' : 0, marginBottom: '10px' }}>
+        <h2 style={{ fontFamily: 'var(--font-body)', fontSize: '14px', fontWeight: 700, color: 'var(--ink)' }}>{title}</h2>
+        {right}
+      </div>
+      {children}
+      {note && <div style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5, marginTop: '10px', padding: flush ? '0 18px' : 0 }}>{note}</div>}
+    </section>
+  )
+}
+
+// Selected things keep full color and everything beside them fades, like Tableau
+const fade = (selected, anySelected) => anySelected && !selected ? 0.4 : 1
+
+function Kpi({ title, value, sub, selected, dimmed, onClick }) {
+  return (
+    <button className="nm-2" aria-pressed={selected} onClick={onClick} style={{
+      ...card, borderRadius: 'var(--radius-sm)', padding: '14px 16px', textAlign: 'left', fontFamily: 'var(--font-body)', cursor: 'pointer',
+      display: 'flex', flexDirection: 'column', justifyContent: 'flex-start',
+      border: `1.5px solid ${selected ? 'var(--clay)' : 'var(--parchment)'}`, opacity: dimmed ? 0.4 : 1,
+    }}>
+      <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--charcoal)' }}>{title}</span>
+      <span style={{ fontFamily: 'var(--font-display)', fontSize: '34px', fontWeight: 700, color: 'var(--ink)', lineHeight: 1.2 }}>{value}</span>
+      <span style={{ fontSize: '12px', color: 'var(--muted)' }}>{sub}</span>
+    </button>
+  )
+}
+
+// One bar in a bar list: name, bar, number of people. `extra` is a small second button (who didn't).
+function Bar({ name, count, max, detail, selected, dimmed, onClick, extra }) {
+  return (
+    <div style={{ opacity: dimmed ? 0.4 : 1 }}>
+      <button aria-pressed={selected} onClick={onClick} style={{
+        display: 'grid', gridTemplateColumns: 'minmax(0, 42%) 1fr 28px', alignItems: 'center', gap: '10px', width: '100%', minHeight: '36px',
+        padding: '4px 6px', margin: '0 -6px', boxSizing: 'content-box', border: 'none', borderRadius: '8px', cursor: 'pointer', textAlign: 'left',
+        background: selected ? 'var(--parchment)' : 'none', fontFamily: 'var(--font-body)', fontSize: '13px', color: 'var(--ink)',
+      }}>
+        <span style={{ minWidth: 0 }}>
+          <span style={{ display: 'block', fontWeight: 600, lineHeight: 1.3 }}>{name}</span>
+          {detail && <span style={{ display: 'block', fontSize: '11px', color: 'var(--muted)', lineHeight: 1.3 }}>{detail}</span>}
+        </span>
+        <span style={{ display: 'block', height: '16px' }}>
+          <span style={{ display: 'block', height: '100%', width: `${max ? (count / max) * 100 : 0}%`, minWidth: count ? '3px' : 0, background: 'var(--clay)', borderRadius: '0 4px 4px 0' }} />
+        </span>
+        <b style={{ textAlign: 'right', fontSize: '15px' }}>{count}</b>
+      </button>
+      {extra && (
+        <button aria-pressed={extra.selected} onClick={extra.onClick} style={{
+          minHeight: '28px', padding: '2px 8px', margin: '0 0 4px -8px', border: 'none', borderRadius: '8px', cursor: 'pointer', fontFamily: 'var(--font-body)', fontSize: '12px',
+          fontWeight: 600, color: 'var(--rust)', background: extra.selected ? 'var(--parchment)' : 'none',
+        }}>{extra.text}</button>
+      )}
+    </div>
+  )
+}
+
+// Active people per day (or week). Dark = did something, light = only looked.
+function ActiveChart({ events, from, to, isPicked, anyPicked, onPick }) {
   const weekly = daysBetween(from, to) > 45
   const bars = useMemo(() => {
     const step = weekly ? 7 : 1
@@ -271,33 +304,30 @@ function ActiveChart({ events, from, to, onPick }) {
     return list
   }, [events, from, to, weekly])
   const max = Math.max(...bars.map(b => b.all.size), 1)
-  const H = 130
+  const H = 190
   const key = (color, text) => (
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
       <span style={{ width: '10px', height: '10px', borderRadius: '3px', background: color }} />{text}
     </span>
   )
   return (
-    <div style={{ ...card, marginTop: '10px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '6px 16px' }}>
-        <div style={label}>Active people per {weekly ? 'week' : 'day'}</div>
-        <div style={{ display: 'flex', gap: '14px', fontSize: '12px', color: 'var(--charcoal)' }}>
-          {key('var(--clay)', 'Did something')}{key('var(--ember)', 'Only looked')}
-        </div>
-      </div>
-      <div style={{ display: 'flex', gap: '8px', marginTop: '14px' }}>
+    <Card size="nm-8" title={`Active people per ${weekly ? 'week' : 'day'}`} right={
+      <span style={{ display: 'flex', gap: '14px', fontSize: '12px', color: 'var(--charcoal)' }}>{key('var(--clay)', 'Did something')}{key('var(--ember)', 'Only looked')}</span>
+    }>
+      <div style={{ display: 'flex', gap: '8px' }}>
         <div style={{ height: `${H}px`, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', fontSize: '11px', color: 'var(--muted)', textAlign: 'right' }}>
           <span style={{ lineHeight: 1 }}>{max}</span><span style={{ lineHeight: 1 }}>0</span>
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ display: 'flex', gap: '2px', height: `${H}px`, borderTop: '1px solid var(--parchment)', borderBottom: '1px solid var(--tan)' }}>
             {bars.map(b => {
-              const text = `${rangeLabel(b.start, b.end)}: ${people(b.all.size)} active, ${b.did.size} did something`
+              const when = rangeLabel(b.start, b.end)
+              const text = `${when}: ${people(b.all.size)} active, ${b.did.size} did something`
               const did = (b.did.size / max) * (H - 2)
               const looked = ((b.all.size - b.did.size) / max) * (H - 2)
               return (
-                <button key={b.start} aria-label={text} title={text} onClick={() => onPick(b.start, b.end)} style={{
-                  flex: 1, minWidth: 0, height: '100%', padding: 0, border: 'none', background: 'none', cursor: 'pointer',
+                <button key={b.start} aria-label={text} title={text} aria-pressed={isPicked(b.start)} onClick={() => onPick(b, when)} style={{
+                  flex: 1, minWidth: 0, height: '100%', padding: 0, border: 'none', background: 'none', cursor: 'pointer', opacity: fade(isPicked(b.start), anyPicked),
                   display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', alignItems: 'center', gap: did && looked ? '2px' : 0,
                 }}>
                   {looked > 0 && <span style={{ width: '100%', maxWidth: '24px', height: `${Math.max(2, looked - (did ? 2 : 0))}px`, background: 'var(--ember)', borderRadius: '4px 4px 0 0' }} />}
@@ -311,68 +341,59 @@ function ActiveChart({ events, from, to, onPick }) {
           </div>
         </div>
       </div>
-      <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '8px' }}>Tap a bar to see who.</div>
-    </div>
+    </Card>
   )
 }
 
-// A row with a bar behind the count, for the journey, groups and comeback cards
-function BarRow({ name, count, of, note, onClick, first }) {
-  return (
-    <button onClick={onClick} style={{ display: 'block', width: '100%', padding: '10px 0', background: 'none', border: 'none', borderTop: first ? 'none' : '1px solid var(--parchment)', cursor: 'pointer', textAlign: 'left', fontFamily: 'var(--font-body)' }}>
-      <span style={{ display: 'flex', justifyContent: 'space-between', gap: '12px', fontSize: '14px', color: 'var(--ink)' }}>
-        <span style={{ fontWeight: 600 }}>{name}</span>
-        <span style={{ whiteSpace: 'nowrap' }}><b>{count}</b><span style={{ color: 'var(--muted)', fontSize: '12px' }}> {of ? `of ${of} · ${percent(count, of)}%` : ''}</span></span>
-      </span>
-      <span style={{ display: 'block', height: '8px', background: 'var(--parchment)', borderRadius: '4px', marginTop: '7px' }}>
-        <span style={{ display: 'block', height: '100%', width: `${percent(count, of)}%`, background: 'var(--clay)', borderRadius: '4px' }} />
-      </span>
-      {note && <span style={{ display: 'block', fontSize: '12px', color: 'var(--muted)', marginTop: '5px' }}>{note}</span>}
-    </button>
-  )
-}
-
-// Everyone side by side. Tap a column to sort, or a name for their timeline.
+// Everyone side by side: darker cells = more. Tap a column to sort, or a name for their timeline.
 function PeopleTable({ users, byPerson, onPerson }) {
   const [sort, setSort] = useState(0)
-  const [all, setAll] = useState(false)
   const rows = useMemo(() => users
     .map(user => ({ user, values: COLUMNS.map(([, count]) => count(byPerson.get(user.id) || [])) }))
     .sort((a, b) => b.values[sort] - a.values[sort] || b.values[0] - a.values[0] || personName(a.user).localeCompare(personName(b.user))),
   [users, byPerson, sort])
-  const shown = all ? rows : rows.slice(0, 15)
-  const sticky = { position: 'sticky', left: 0, background: 'var(--warm-white)', textAlign: 'left' }
-  const button = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-body)', width: '100%', minHeight: '44px' }
+  const max = COLUMNS.map((_, i) => Math.max(1, ...rows.map(r => r.values[i])))
+  const sticky = { position: 'sticky', left: 0, background: 'var(--warm-white)', textAlign: 'left', zIndex: 1 }
+  const top = { position: 'sticky', top: 0, background: 'var(--warm-white)', zIndex: 2 }
+  const button = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-body)', width: '100%' }
+  if (rows.length === 0) return <div style={{ padding: '0 18px' }}><Nothing>Nobody matches.</Nothing></div>
   return (
-    <div style={{ ...card, padding: '8px 0 14px' }}>
-      <div className="nom-hscroll" style={{ overflowX: 'auto' }}>
-        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: '560px', fontSize: '13px' }}>
-          <thead>
-            <tr>
-              <th scope="col" style={{ ...sticky, ...label, paddingLeft: '20px', width: '130px' }}>Name</th>
-              {COLUMNS.map(([title], i) => (
-                <th key={title} scope="col" aria-sort={sort === i ? 'descending' : 'none'} style={{ padding: 0 }}>
-                  <button onClick={() => setSort(i)} style={{ ...button, padding: '0 6px', fontSize: '11px', fontWeight: 700, color: sort === i ? 'var(--clay)' : 'var(--muted)', textDecoration: sort === i ? 'underline' : 'none', textUnderlineOffset: '4px' }}>{title}</button>
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map(({ user, values }) => (
-              <tr key={user.id} style={{ borderTop: '1px solid var(--parchment)' }}>
-                <th scope="row" style={{ ...sticky, padding: 0 }}>
-                  <button onClick={() => onPerson(user.id)} style={{ ...button, padding: '0 8px 0 20px', textAlign: 'left', fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>{personName(user)}</button>
-                </th>
-                {values.map((v, i) => <td key={i} style={{ textAlign: 'center', fontWeight: v ? 600 : 400, color: v ? 'var(--ink)' : 'var(--tan)' }}>{v}</td>)}
-              </tr>
+    <div className="nm-scroll">
+      <table style={{ borderCollapse: 'separate', borderSpacing: '2px', width: '100%', minWidth: '600px', fontSize: '13px' }}>
+        <thead>
+          <tr>
+            <th scope="col" style={{ ...sticky, ...top, zIndex: 3, paddingLeft: '16px', fontSize: '11px', color: 'var(--muted)', width: '150px' }}>Name</th>
+            {COLUMNS.map(([title], i) => (
+              <th key={title} scope="col" aria-sort={sort === i ? 'descending' : 'none'} style={{ ...top, padding: 0 }}>
+                <button onClick={() => setSort(i)} style={{ ...button, minHeight: '36px', padding: '0 4px', fontSize: '11px', fontWeight: 700, color: sort === i ? 'var(--clay)' : 'var(--muted)', textDecoration: sort === i ? 'underline' : 'none', textUnderlineOffset: '4px' }}>{title}</button>
+              </th>
             ))}
-          </tbody>
-        </table>
-      </div>
-      {rows.length > 15 && <div style={{ padding: '12px 20px 0' }}><Button kind="quiet" small onClick={() => setAll(a => !a)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button></div>}
+            <th scope="col" style={{ ...top, fontSize: '11px', color: 'var(--muted)', paddingRight: '16px', textAlign: 'right' }}>Last seen</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ user, values }) => (
+            <tr key={user.id}>
+              <th scope="row" style={{ ...sticky, padding: 0 }}>
+                <button onClick={() => onPerson(user.id)} style={{ ...button, minHeight: '36px', padding: '4px 6px 4px 16px', textAlign: 'left', fontSize: '13px', fontWeight: 600, color: 'var(--ink)', lineHeight: 1.25 }}>{personName(user)}</button>
+              </th>
+              {values.map((v, i) => (
+                <td key={i} style={{ position: 'relative', textAlign: 'center', fontWeight: v ? 700 : 400, color: v ? 'var(--ink)' : 'var(--tan)' }}>
+                  {v > 0 && <span aria-hidden="true" style={{ position: 'absolute', inset: 0, borderRadius: '4px', background: 'var(--ember)', opacity: 0.15 + 0.75 * (v / max[i]) }} />}
+                  <span style={{ position: 'relative' }}>{v}</span>
+                </td>
+              ))}
+              <td style={{ textAlign: 'right', fontSize: '12px', color: 'var(--charcoal)', paddingRight: '16px', whiteSpace: 'nowrap' }}>{ago(user.last_seen)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   )
 }
+
+const ofKind = (list, kinds) => kinds ? list.filter(e => kinds.includes(e.k)) : list
+const peopleIn = list => new Set(list.map(e => e.u))
 
 // ── The tab ──
 export default function Metrics({ refreshedAt }) {
@@ -382,8 +403,10 @@ export default function Metrics({ refreshedAt }) {
   const [showTests, setShowTests] = useState(false)
   const [loaded, setLoaded] = useState(null) // { data, range, now }
   const [error, setError] = useState(null)
-  const [cohort, setCohort] = useState('all')
-  const [stack, setStack] = useState([]) // open panels, newest last
+  // What's tapped: { card, key, title, ids (Set of people), match (which events it's about) }
+  const [filter, setFilter] = useState(null)
+  const [tableView, setTableView] = useState('people')
+  const [personId, setPersonId] = useState(null)
 
   const isAll = range.from === FIRST_DAY
   // Also load the same number of days before, to compare against
@@ -397,14 +420,14 @@ export default function Metrics({ refreshedAt }) {
     return () => { stale = true }
   }, [prevFrom, range, refreshedAt])
 
-  const closePanel = useCallback(() => setStack([]), [])
+  const closePerson = useCallback(() => setPersonId(null), [])
   const loading = loaded?.range !== range && !error
 
+  function show(next) { setError(null); setFilter(null); setRange(next) }
   function choose(key) {
     setPreset(key)
-    if (key === 'custom') { setDraft(range.from === FIRST_DAY ? presetRange('30') : range); return }
-    setError(null)
-    setRange(presetRange(key))
+    if (key === 'custom') setDraft(isAll ? presetRange('30') : range)
+    else show(presetRange(key))
   }
 
   const m = useMemo(() => {
@@ -414,175 +437,212 @@ export default function Metrics({ refreshedAt }) {
     const usersById = new Map(users.map(u => [u.id, u]))
     const known = data.events.filter(e => usersById.has(e.u))
     const from = r.from === FIRST_DAY && users.length ? users.reduce((min, u) => dayOf(u.joined_at) < min ? dayOf(u.joined_at) : min, r.to) : r.from
-    const events = known.filter(e => dayOf(e.at) >= r.from)
-    const before = known.filter(e => dayOf(e.at) < r.from)
-    return { users, usersById, events, before, from, to: r.to, since: data.opens_since ? dayOf(data.opens_since) : null, screensSince: data.screens_since ? dayOf(data.screens_since) : null, hiddenCount: data.users.length - data.users.filter(u => !u.internal).length }
+    return {
+      users, usersById, from, to: r.to,
+      events: known.filter(e => dayOf(e.at) >= r.from), before: known.filter(e => dayOf(e.at) < r.from),
+      since: data.opens_since ? dayOf(data.opens_since) : null, screensSince: data.screens_since,
+    }
   }, [loaded, showTests])
 
-  const controls = (
-    <>
-      <SectionTitle>Metrics</SectionTitle>
-      <Pills value={preset} onChange={choose} options={PRESETS} />
+  // The same numbers twice: everyone, and only the people in the current filter.
+  // The card you tapped keeps showing everyone, so you can tap a different part of it.
+  const views = useMemo(() => {
+    if (!m) return null
+    const all = { users: m.users, events: m.events, before: m.before }
+    if (!filter) return { all, filtered: all }
+    const has = id => filter.ids.has(id)
+    return { all, filtered: { users: m.users.filter(u => has(u.id)), events: m.events.filter(e => has(e.u)), before: m.before.filter(e => has(e.u)) } }
+  }, [m, filter])
+
+  const toolbar = (
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '4px 16px', margin: '20px 0 0' }}>
+      <div style={{ minWidth: 0, maxWidth: '100%' }}><Pills value={preset} onChange={choose} options={PRESETS} /></div>
+      <span style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '13px', color: 'var(--muted)', marginBottom: '12px' }}>
+        Include test accounts <Switch on={showTests} onChange={on => { setFilter(null); setShowTests(on) }} label="Include me and test accounts" />
+      </span>
       {preset === 'custom' && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', marginBottom: '12px' }}>
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'flex-end', marginBottom: '12px', width: '100%' }}>
           {[['from', 'From'], ['to', 'To']].map(([k, text]) => (
             <label key={k} style={{ fontSize: '12px', color: 'var(--muted)', flex: '1 1 130px', maxWidth: '190px' }}>{text}
               <input type="date" min={FIRST_DAY} max={dayOf(new Date())} value={draft[k]} onChange={e => setDraft(d => ({ ...d, [k]: e.target.value }))} style={{ ...inputStyle, marginTop: '4px', minWidth: 0 }} />
             </label>
           ))}
-          <Button disabled={!draft.from || !draft.to || draft.from > draft.to} onClick={() => { setError(null); setRange({ ...draft }) }}>Show</Button>
+          <Button disabled={!draft.from || !draft.to || draft.from > draft.to} onClick={() => show({ ...draft })}>Show</Button>
         </div>
       )}
-    </>
+    </div>
   )
-  if (error) return <>{controls}<ErrorNote>{error}</ErrorNote></>
-  if (!m) return <>{controls}<div style={{ textAlign: 'center', color: 'var(--muted)', padding: '40px 0' }}>Loading...</div></>
+  if (error) return <>{toolbar}<ErrorNote>{error}</ErrorNote></>
+  if (!m) return <>{toolbar}<div style={{ textAlign: 'center', color: 'var(--muted)', padding: '40px 0' }}>Loading...</div></>
 
-  const { users, usersById, events, before, from, to, since, screensSince } = m
+  const { usersById, from, to, since, screensSince } = m
+  const { all, filtered } = views
   const shownRange = isAll ? 'All time' : rangeLabel(from, to)
-  const open = panel => setStack([panel])
-  const push = panel => setStack(s => [...s, panel])
-  const openPerson = id => push({ person: id })
-  const ofKind = (list, kinds) => kinds ? list.filter(e => kinds.includes(e.k)) : list
-  const countPeople = list => new Set(list.map(e => e.u)).size
+  const viewFor = name => filter?.card === name ? all : filtered
 
-  // Tiles. The "before" comparison is skipped when opens weren't being recorded back then.
-  const tracked = since && prevFrom >= since
-  function tile(title, kinds, { byPeople = false, what, needsTracking = false, platform }) {
-    const match = list => platform ? ofKind(list, kinds).filter(e => e.x === platform) : ofKind(list, kinds)
-    const now = match(events)
-    const then = match(before)
-    const value = byPeople ? countPeople(now) : now.length
-    const was = byPeople ? countPeople(then) : then.length
-    const parts = [byPeople ? `${percent(value, users.length)}% of ${users.length} members` : `by ${people(countPeople(now))}`]
-    if (!isAll && (!needsTracking || tracked)) parts.push(value === was ? `same as before` : `${value > was ? 'up' : 'down'} from ${was}`)
-    return <Stat key={title} title={title} value={value} sub={parts.join(' · ')} action="View"
-      onClick={() => open({ title, sub: `${shownRange}. ${what}`, events: now })} />
+  // Props for anything tappable: tap to filter to these people, tap again to clear
+  function tappable(cardName, key, title, ids, match = null) {
+    const selected = filter?.card === cardName && filter.key === key
+    return {
+      selected, dimmed: filter?.card === cardName && !selected,
+      onClick: () => setFilter(selected ? null : { card: cardName, key, title, ids: new Set(ids), match }),
+    }
   }
-  const joined = users.filter(u => dayOf(u.joined_at) >= from && dayOf(u.joined_at) <= to)
+  const idsOf = list => list.map(u => u.id)
 
-  // How many different days each active person showed up in these dates
-  const byPerson = new Map()
-  events.forEach(e => byPerson.has(e.u) ? byPerson.get(e.u).push(e) : byPerson.set(e.u, [e]))
-  const showedUp = [...byPerson].map(([id, list]) => ({ user: usersById.get(id), days: daysOf(list) }))
-  const frequency = [['1 day', 1, 1], ['2 to 3 days', 2, 3], ['4 to 7 days', 4, 7], ['8 or more days', 8, Infinity]]
-    .map(([name, min, max]) => ({ name, list: showedUp.filter(p => p.days >= min && p.days <= max).sort((a, b) => b.days - a.days).map(p => p.user) }))
+  // ── Top numbers. The comparison is skipped when opens weren't being recorded back then. ──
+  const k = viewFor('kpi')
+  const tracked = since && prevFrom >= since
+  function kpi(title, kinds, { platform, times, needsTracking } = {}) {
+    const match = e => (!kinds || kinds.includes(e.k)) && (!platform || e.x === platform)
+    const now = k.events.filter(match)
+    const ids = peopleIn(now)
+    const value = times ? now.length : ids.size
+    const old = k.before.filter(match)
+    const was = times ? old.length : peopleIn(old).size
+    const parts = times ? [`by ${people(ids.size)}`] : [times === undefined && !kinds ? `of ${k.users.length} members` : ids.size === 1 ? 'person' : 'people']
+    if (!isAll && (!needsTracking || tracked)) parts.push(value === was ? 'same as before' : `${value > was ? 'up' : 'down'} from ${was}`)
+    return <Kpi key={title} title={title} value={value} sub={parts.join(' · ')} {...tappable('kpi', title, title, ids, match)} />
+  }
+  const joined = k.users.filter(u => dayOf(u.joined_at) >= from && dayOf(u.joined_at) <= to)
 
-  // Journey: each step only counts people who made the one before it
-  const base = cohort === 'joined' ? joined : users
+  // ── What they did ──
+  const b = viewFor('breakdown')
+  const breakdown = BREAKDOWN.map(([title, kinds]) => [title, kinds.map(kind => {
+    const list = ofKind(b.events, [kind])
+    return { kind, list, ids: peopleIn(list) }
+  })])
+  const breakdownMax = Math.max(1, ...breakdown.flatMap(([, rows]) => rows.map(r => r.ids.size)))
+
+  // ── How many different days each active person showed up ──
+  const daysByUser = new Map()
+  viewFor('often').events.forEach(e => {
+    if (!daysByUser.has(e.u)) daysByUser.set(e.u, new Set())
+    daysByUser.get(e.u).add(dayOf(e.at))
+  })
+  const often = [['1 day', 1, 1], ['2 to 3 days', 2, 3], ['4 to 7 days', 4, 7], ['8 or more days', 8, Infinity]]
+    .map(([name, min, max]) => ({ name, ids: [...daysByUser].filter(([, d]) => d.size >= min && d.size <= max).map(([id]) => id) }))
+  const oftenMax = Math.max(1, ...often.map(o => o.ids.length))
+
+  // ── How far they got: each step only counts people who made the one before it ──
+  const funnelUsers = viewFor('funnel').users
   const steps = [
     ['Joined', () => true], ['Finished setup', u => u.onboarded], ['Saved a recipe', u => u.recipes > 0],
     ['Logged a cook', u => u.cooks > 0], ['Cooked again', u => u.cooks > 1],
   ].reduce((list, [name, test]) => {
-    const prev = list.length ? list[list.length - 1].made : base
+    const prev = list.length ? list[list.length - 1].made : funnelUsers
     return [...list, { name, made: prev.filter(test), stopped: prev.filter(u => !test(u)) }]
   }, [])
 
-  // Where everyone is today (doesn't depend on the dates)
+  // ── Where they are today (doesn't depend on the dates) ──
   const isActive = u => u.last_seen && loaded.now - new Date(u.last_seen).getTime() < QUIET_DAYS * DAY
-  const quiet = users.filter(u => !isActive(u))
+  const todayUsers = viewFor('today').users
+  const quiet = todayUsers.filter(u => !isActive(u))
   const groups = [
-    { name: `Active in the last ${QUIET_DAYS} days`, list: users.filter(isActive), note: 'Opened Nom, opened a recipe or did something' },
-    { name: 'Quiet, cooked before', list: quiet.filter(u => u.cooks > 0), note: 'They got it once. The best people to win back' },
-    { name: 'Quiet, saved but never cooked', list: quiet.filter(u => !u.cooks && u.recipes > 0), note: 'Have recipes waiting' },
-    { name: 'Quiet, never saved anything', list: quiet.filter(u => !u.cooks && !u.recipes), note: 'Never really started' },
+    ['Active', `in the last ${QUIET_DAYS} days`, todayUsers.filter(isActive)],
+    ['Quiet, cooked before', 'best to win back', quiet.filter(u => u.cooks > 0)],
+    ['Quiet, never cooked', 'has recipes waiting', quiet.filter(u => !u.cooks && u.recipes > 0)],
+    ['Quiet, never saved', 'never really started', quiet.filter(u => !u.cooks && !u.recipes)],
   ]
+  const groupMax = Math.max(1, ...groups.map(g => g[2].length))
 
-  // Comebacks: of people who joined long enough ago, who did anything in week N
+  // ── Of people who joined long enough ago, who did anything in week N ──
+  const comebackUsers = viewFor('comeback').users
   const comebacks = [1, 2, 4, 8].map(week => {
-    const old = users.filter(u => loaded.now - new Date(u.joined_at).getTime() >= (week + 1) * 7 * DAY)
-    return { week, old, back: old.filter(u => u.weeks.includes(week)) }
+    const old = comebackUsers.filter(u => loaded.now - new Date(u.joined_at).getTime() >= (week + 1) * 7 * DAY)
+    return { week, old, back: old.filter(u => u.weeks.includes(week)), gone: old.filter(u => !u.weeks.includes(week)) }
   })
+  const comebackMax = Math.max(1, ...comebacks.map(c => c.old.length))
 
-  const top = stack[stack.length - 1]
-  const person = top?.person && usersById.get(top.person)
+  const chart = viewFor('chart')
+  const byPerson = new Map()
+  filtered.events.forEach(e => byPerson.has(e.u) ? byPerson.get(e.u).push(e) : byPerson.set(e.u, [e]))
+  const timeline = filter?.match ? filtered.events.filter(filter.match) : filtered.events
+  const person = personId && usersById.get(personId)
 
   return (
     <>
-      {controls}
-      <div style={{ opacity: loading ? 0.5 : 1 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', marginBottom: '10px', fontSize: '13px', color: 'var(--charcoal)' }}>
-          <span style={{ whiteSpace: 'nowrap' }}>{loading ? 'Loading...' : shownRange}</span>
-          <span style={{ display: 'flex', alignItems: 'center', gap: '8px', color: 'var(--muted)' }}>Include test accounts <Switch on={showTests} onChange={setShowTests} label="Include me and test accounts" /></span>
-        </div>
+      <style>{css}</style>
+      {toolbar}
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
-          {tile('Active', null, { byPeople: true, needsTracking: true, what: 'Opened Nom, opened a recipe, or did anything else.' })}
-          {tile('Did something', DOING, { byPeople: true, what: 'Added, cooked, imported, liked, commented, followed, tagged or shared.' })}
-          {tile('In the app', ['open'], { byPeople: true, needsTracking: true, platform: 'app', what: 'Opened Nom on their iPhone.' })}
-          {tile('Website', ['open'], { byPeople: true, needsTracking: true, platform: 'web', what: 'Signed-in members only. Visitors to the homepage without an account are not counted.' })}
-          {tile('Cooks', ['cook'], { what: 'By the day they made it.' })}
-          <Stat title="New members" value={joined.length} sub={`${joined.filter(u => u.cooks > 0).length} have cooked`} action="View"
-            onClick={() => open({ title: 'New members', sub: shownRange, groups: [{ name: 'Joined', list: joined }] })} />
-        </div>
-
-        <ActiveChart events={events} from={from} to={to} onPick={(a, b) =>
-          open({ title: 'Active', sub: rangeLabel(a, b), events: events.filter(e => { const d = dayOf(e.at); return d >= a && d <= b }) })} />
-        <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '8px', lineHeight: 1.5 }}>
-          {since ? `App and recipe opens have been recorded since ${dayLabel(since)}.` : 'App opens start recording as people use Nom.'} Before that, only each person's latest opens are known, so older days look quieter than they were.
-        </div>
-
-        <SectionTitle>Engagement breakdown</SectionTitle>
-        <div style={card}>
-          {BREAKDOWN.map(([title, kinds], g) => (
-            <div key={title} style={{ marginTop: g ? '22px' : 0 }}>
-              <div style={label}>{title}</div>
-              {kinds.map((k, i) => {
-                const list = ofKind(events, [k])
-                const notStarted = SCREENS.includes(k) && !screensSince
-                const times = `${list.length} ${list.length === 1 ? 'time' : 'times'}`
-                const note = notStarted ? 'Starts recording with app version 1.0.5' : [list.length > 0 && times, KIND_NOTES[k]].filter(Boolean).join(' · ')
-                return <BarRow key={k} first={i === 0} name={KINDS[k][0]} count={countPeople(list)} of={users.length} note={note}
-                  onClick={() => open({ title: KINDS[k][0], sub: `${shownRange}. ${KIND_NOTES[k] ? `${KIND_NOTES[k]}.` : LOOKING.includes(k) ? 'Counted once per day.' : ''}`, events: list })} />
-              })}
-            </div>
-          ))}
-        </div>
-        <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '8px' }}>The big number is people, out of all your members. Tap a row to see who.</div>
-
-        <SectionTitle>How often they show up</SectionTitle>
-        <div style={card}>
-          {frequency.map((f, i) => (
-            <BarRow key={f.name} first={i === 0} name={f.name} count={f.list.length} of={showedUp.length}
-              onClick={() => open({ title: `Active on ${f.name}`, sub: `${shownRange}. Of the ${people(showedUp.length)} active in these dates.`, groups: [{ name: f.name, list: f.list }] })} />
-          ))}
-        </div>
-
-        <SectionTitle>Person by person</SectionTitle>
-        <PeopleTable users={users} byPerson={byPerson} onPerson={openPerson} />
-
-        <SectionTitle>How far people get</SectionTitle>
-        <Pills value={cohort} onChange={setCohort} options={[['all', `Everyone (${users.length})`], ['joined', `Joined in these dates (${joined.length})`]]} />
-        <div style={card}>
-          {steps.map((s, i) => (
-            <BarRow key={s.name} first={i === 0} name={s.name} count={s.made.length} of={base.length}
-              note={i > 0 && s.stopped.length > 0 ? `${people(s.stopped.length)} stopped before this` : null}
-              onClick={() => open({ title: s.name, sub: 'All time, not just these dates.', groups: i === 0 ? [{ name: 'Joined', list: s.made }] : [{ name: 'Made it', list: s.made }, { name: 'Stopped before this', list: s.stopped }] })} />
-          ))}
-        </div>
-
-        <SectionTitle>Where everyone is today</SectionTitle>
-        <div style={card}>
-          {groups.map((g, i) => (
-            <BarRow key={g.name} first={i === 0} name={g.name} count={g.list.length} of={users.length} note={g.note}
-              onClick={() => open({ title: g.name, sub: g.note, groups: [g] })} />
-          ))}
-        </div>
-
-        <SectionTitle>Do they come back?</SectionTitle>
-        <div style={card}>
-          {comebacks.map(({ week, old, back }, i) => (
-            <BarRow key={week} first={i === 0} name={`Week ${week} after joining`} count={back.length} of={old.length} note={old.length === 0 ? 'Nobody joined long enough ago yet' : null}
-              onClick={() => open({ title: `Came back in week ${week}`, sub: `Of the ${people(old.length)} who joined long enough ago. ${week === 1 ? 'Week 1 is days 7 to 13.' : ''}`, groups: [{ name: 'Came back', list: back }, { name: "Didn't", list: old.filter(u => !back.includes(u)) }] })} />
-          ))}
-        </div>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '8px 12px', minHeight: '44px', marginBottom: '6px', fontSize: '13px', color: 'var(--charcoal)' }}>
+        <b style={{ whiteSpace: 'nowrap' }}>{loading ? 'Loading...' : shownRange}</b>
+        <span style={{ color: 'var(--muted)' }}>{filter ? `Showing only: ${filter.title}` : 'Tap anything to filter the whole page to those people.'}</span>
       </div>
 
-      {top && (
-        <Panel title={person ? personName(person) : top.title} sub={person ? null : top.sub} canGoBack={stack.length > 1} onBack={() => setStack(s => s.slice(0, -1))} onClose={closePanel}>
-          {person ? <PersonPanel key={person.id} user={person} events={events} rangeText={shownRange} />
-            : top.events ? <EventsPanel events={top.events} usersById={usersById} onPerson={openPerson} />
-              : <GroupPanel groups={top.groups} onPerson={openPerson} />}
+      <div className="nm-grid" style={{ opacity: loading ? 0.5 : 1 }}>
+        {kpi('Active', null, { needsTracking: true })}
+        {kpi('Did something', DOING)}
+        {kpi('In the app', ['open'], { platform: 'app', needsTracking: true })}
+        {kpi('On the website', ['open'], { platform: 'web', needsTracking: true })}
+        {kpi('Cooks logged', ['cook'], { times: true })}
+        <Kpi title="New members" value={joined.length} sub={`${joined.filter(u => u.cooks > 0).length} have cooked`} {...tappable('kpi', 'new', 'New members', idsOf(joined))} />
+
+        <ActiveChart events={chart.events} from={from} to={to} anyPicked={filter?.card === 'chart'} isPicked={start => filter?.card === 'chart' && filter.key === start}
+          onPick={(bar, when) => tappable('chart', bar.start, `Active ${when}`, bar.all, e => { const d = dayOf(e.at); return d >= bar.start && d <= bar.end }).onClick()} />
+
+        <Card size="nm-4" title="How many days they showed up" note={`People active ${isAll ? 'so far' : 'in these dates'}, by number of different days.`}>
+          {often.map(o => <Bar key={o.name} name={o.name} count={o.ids.length} max={oftenMax} {...tappable('often', o.name, `Active on ${o.name}`, o.ids)} />)}
+        </Card>
+
+        <Card size="nm-5" title="What they did" note={<>Bars count people. {screensSince ? '' : 'Cookbook, search and friend profiles start recording with app version 1.0.5. '}AI imports include tries that were never saved.</>}>
+          {breakdown.map(([title, rows], g) => (
+            <div key={title} style={{ marginTop: g ? '12px' : 0 }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--muted)', marginBottom: '2px' }}>{title}</div>
+              {rows.map(({ kind, list, ids }) => (
+                <Bar key={kind} name={KINDS[kind][0]} count={ids.size} max={breakdownMax}
+                  detail={SCREENS.includes(kind) && !screensSince ? 'from 1.0.5' : list.length ? `${list.length} ${list.length === 1 ? 'time' : 'times'}` : null}
+                  {...tappable('breakdown', kind, KINDS[kind][0], ids, e => e.k === kind)} />
+              ))}
+            </div>
+          ))}
+        </Card>
+
+        <Card size="nm-7" flush title={`${filter ? filter.title : 'Everyone'}: ${people(filtered.users.length)}`} right={<CopyEmails key={filter?.title} list={filtered.users} />}
+          note={tableView === 'people' ? 'Darker means more. Tap a column to sort, or a name for their timeline.' : null}>
+          <div style={{ padding: '0 18px' }}>
+            <Pills value={tableView} onChange={setTableView} options={[['people', 'People'], ['timeline', `Timeline (${timeline.length})`]]} />
+          </div>
+          {tableView === 'people'
+            ? <PeopleTable users={filtered.users} byPerson={byPerson} onPerson={setPersonId} />
+            : <div className="nm-scroll" style={{ padding: '0 18px' }}><EventList events={timeline} usersById={usersById} onPerson={setPersonId} /></div>}
+        </Card>
+
+        <Card size="nm-4" title="How far they got" note="All time, not just these dates.">
+          {steps.map((s, i) => (
+            <Bar key={s.name} name={s.name} count={s.made.length} max={funnelUsers.length} detail={i ? `${percent(s.made.length, funnelUsers.length)}%` : null}
+              {...tappable('funnel', s.name, s.name, idsOf(s.made))}
+              extra={s.stopped.length > 0 && { text: `${s.stopped.length} stopped before this`, ...tappable('funnel', `${s.name}-stopped`, `Stopped before: ${s.name.toLowerCase()}`, idsOf(s.stopped)) }} />
+          ))}
+        </Card>
+
+        <Card size="nm-4" title="Where they are today" note="Active means opened Nom, opened a recipe or did something.">
+          {groups.map(([name, detail, list]) => <Bar key={name} name={name} detail={detail} count={list.length} max={groupMax} {...tappable('today', name, name, idsOf(list))} />)}
+        </Card>
+
+        <Card size="nm-4" title="Do they come back?" note="Only counts people who joined long enough ago. Week 1 is days 7 to 13.">
+          {comebacks.map(({ week, old, back, gone }) => (
+            <Bar key={week} name={`Week ${week}`} detail={old.length ? `of ${old.length} · ${percent(back.length, old.length)}%` : 'nobody yet'} count={back.length} max={comebackMax}
+              {...tappable('comeback', week, `Came back in week ${week}`, idsOf(back))}
+              extra={gone.length > 0 && { text: `${gone.length} didn't`, ...tappable('comeback', `${week}-gone`, `Didn't come back in week ${week}`, idsOf(gone)) }} />
+          ))}
+        </Card>
+      </div>
+
+      <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '12px', lineHeight: 1.5 }}>
+        {since ? `App and recipe opens have been recorded since ${dayLabel(since)}.` : 'App opens start recording as people use Nom.'} Before that, only each person's latest opens are known, so older days look quieter than they were.
+      </div>
+
+      {/* Stays on screen while you scroll, so you always know a filter is on */}
+      {filter && (
+        <div style={{ position: 'fixed', left: 0, right: 0, bottom: 'calc(var(--safe-bottom) + 20px)', zIndex: 10, display: 'flex', justifyContent: 'center', padding: '0 20px', pointerEvents: 'none' }}>
+          <Button onClick={() => setFilter(null)} aria-label={`Clear filter: ${filter.title}`} style={{ pointerEvents: 'auto', boxShadow: '0 6px 20px rgba(28,26,23,0.25)', whiteSpace: 'normal' }}>{filter.title} ({filter.ids.size}) · Clear</Button>
+        </div>
+      )}
+
+      {person && (
+        <Panel title={personName(person)} onClose={closePerson}>
+          <PersonPanel key={person.id} user={person} events={m.events} rangeText={shownRange} />
         </Panel>
       )}
     </>

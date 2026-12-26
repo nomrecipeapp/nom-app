@@ -763,7 +763,7 @@ export default function Admin() {
   return (
     <div style={{ minHeight: '100vh' }}>
       <div style={{ position: 'sticky', top: 0, zIndex: 5, background: 'var(--cream)', borderBottom: '1px solid var(--parchment)', paddingTop: 'var(--safe-top)' }}>
-        <div style={{ maxWidth: '980px', margin: '0 auto', padding: '14px 20px 0' }}>
+        <div style={{ maxWidth: tab === 'metrics' ? '1360px' : '980px', margin: '0 auto', padding: '14px 20px 0' }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
             <div style={{ fontFamily: 'var(--font-display)', fontSize: '26px', fontWeight: 700, color: 'var(--ink)' }}>nom <span style={{ color: 'var(--clay)', fontWeight: 300, fontStyle: 'italic' }}>admin</span></div>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -784,7 +784,7 @@ export default function Admin() {
         </div>
       </div>
 
-      <div style={{ maxWidth: '980px', margin: '0 auto', padding: '0 20px 60px' }}>
+      <div style={{ maxWidth: tab === 'metrics' ? '1360px' : '980px', margin: '0 auto', padding: '0 20px 60px' }}>
         {loadError && <div style={{ marginTop: '20px' }}><ErrorNote>Couldn't load: {loadError}</ErrorNote></div>}
         {!overview ? (
           !loadError && <div style={{ textAlign: 'center', color: 'var(--muted)', padding: '60px 0' }}>Loading...</div>
