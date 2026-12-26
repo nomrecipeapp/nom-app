@@ -2,11 +2,12 @@
 -- Run once in the Supabase SQL Editor, before opening the Metrics tab. Safe to run again.
 --
 -- What this adds:
---   1. usage_days: one row per person per day they opened Nom, and per recipe they opened that day.
+--   1. usage_days: one row per person per day they opened Nom, and per recipe or part of the app
+--      (Cookbook, search, a friend's profile) they opened that day.
 --      Locked, so only the Admin functions can read it. Deleted with the person's account.
 --   2. Two quiet recorders in the database, so tracking starts today in the app version people
 --      already have: opening a recipe, and opening Nom on a phone with notifications on.
---   3. log_open(): the 1.0.5 app calls this once a day, so everyone is counted.
+--   3. log_open() and log_screen(): the 1.0.5 app calls these once a day, so everyone is counted.
 --   4. admin_engagement(): what the Metrics tab reads. Admins only.
 -- It never changes recipes, cooks or profiles.
 
@@ -29,6 +30,9 @@ create table if not exists public.usage_days (
   day date not null,                       -- Chicago day, same as the rest of Admin
   at timestamptz not null default now()
 );
+alter table public.usage_days drop constraint if exists usage_days_kind_check;
+alter table public.usage_days add constraint usage_days_kind_check
+  check (kind in ('open', 'view', 'cookbook', 'find', 'friendpage'));
 -- Where they opened it: 'app' or 'web' (blank = not known). Only for 'open'.
 alter table public.usage_days add column if not exists platform text check (platform in ('app', 'web'));
 drop index if exists public.usage_days_once;
@@ -92,6 +96,17 @@ end $$;
 revoke all on function public.log_open(text) from public, anon;
 grant execute on function public.log_open(text) to authenticated;
 
+-- And this when they open their Cookbook, search, or a friend's profile
+create or replace function public.log_screen(p_screen text, p_platform text default null)
+returns void language plpgsql security definer set search_path = '' as $$
+begin
+  if auth.uid() is null or p_screen is null or p_screen not in ('cookbook', 'find', 'friendpage') then return; end if;
+  perform public.record_usage(auth.uid(), p_screen, null, now(),
+    case when p_platform in ('app', 'web') then p_platform end);
+end $$;
+revoke all on function public.log_screen(text, text) from public, anon;
+grant execute on function public.log_screen(text, text) to authenticated;
+
 -- ── 4. Reading it ──
 -- Supabase remembers when each phone last renewed its sign-in, which only happens while Nom is
 -- open. That's a "last opened" for people on older versions. Returns nothing if Supabase hides it.
@@ -123,7 +138,12 @@ language sql stable security definer set search_path = '' as $$
   select d.user_id, 'view', d.at, r.title::text, 1
   from public.usage_days d left join public.recipes r on r.id = d.recipe_id where d.kind = 'view'
   union all
-  select r.user_id, 'save', r.created_at, r.title::text, 1
+  select d.user_id, d.kind, d.at, null, 1
+  from public.usage_days d where d.kind in ('cookbook', 'find', 'friendpage')
+  union all -- 'save' = added it themselves, 'friendsave' = saved it from someone on Nom
+  select r.user_id,
+    case when r.saved_from_recipe_id is not null or r.imported_from = 'log_it_too' then 'friendsave' else 'save' end,
+    r.created_at, r.title::text, 1
   from public.recipes r where r.imported_from is null or r.imported_from not in ('paprika', 'links')
   union all -- a bulk import is one thing they did, not 200 saves
   select r.user_id, 'bulk', max(r.created_at), null, count(*)
@@ -147,6 +167,14 @@ language sql stable security definer set search_path = '' as $$
   left join public.recipes cr on cr.id = c.recipe_id
   left join public.recipes sr on m.target_type = 'save' and sr.id::text = m.target_id::text
   union all
+  select t.tagged_by, 'tag', t.created_at, coalesce(p.full_name, p.username)::text, 1
+  from public.cook_tags t left join public.profiles p on p.id = t.user_id
+  union all -- only the latest time each recipe or cook was shared is known
+  select r.user_id, 'share', r.link_shared_at, r.title::text, 1 from public.recipes r where r.link_shared_at is not null
+  union all
+  select c.user_id, 'share', c.link_shared_at, r.title::text, 1
+  from public.cooks c left join public.recipes r on r.id = c.recipe_id where c.link_shared_at is not null
+  union all
   select f.follower_id, 'follow', f.created_at, coalesce(p.full_name, p.username)::text, 1
   from public.follows f left join public.profiles p on p.id = f.following_id;
 $$;
@@ -165,6 +193,7 @@ begin
   )
   select json_build_object(
     'opens_since', (select min(d.at) from public.usage_days d where d.kind = 'open'),
+    'screens_since', (select min(d.at) from public.usage_days d where d.kind in ('cookbook', 'find', 'friendpage')),
     'events', (select coalesce(json_agg(e order by e.at desc), '[]'::json) from (
       select a.u, a.k, a.at, a.x, a.n from acts a
       where a.at >= (p_from::timestamp at time zone 'America/Chicago')
@@ -179,7 +208,7 @@ begin
         (select count(*) from public.cooks c where c.user_id = p.id) as cooks,
         (select max(a.at) from acts a where a.u = p.id) as last_seen,
         (select a.k from acts a where a.u = p.id order by a.at desc limit 1) as last_kind,
-        (select max(a.at) from acts a where a.u = p.id and a.k not in ('open', 'view')) as last_did,
+        (select max(a.at) from acts a where a.u = p.id and a.k not in ('open', 'view', 'cookbook', 'find', 'friendpage')) as last_did,
         exists (select 1 from public.device_tokens t where t.user_id = p.id) as has_push,
         -- Which weeks after joining they came back in (1 = days 7 to 13)
         (select coalesce(json_agg(distinct floor(extract(epoch from a.at - u.created_at) / 604800)::int), '[]'::json)

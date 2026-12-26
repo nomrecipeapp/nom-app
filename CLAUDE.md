@@ -48,7 +48,7 @@ Tables queried from the client: `profiles`, `recipes`, `cooks`, `follows`, `noti
 
 Cook tags (1.0.4): `cook_tags` (cook_id, user_id = who's tagged, tagged_by) powers "Cooked with" and "Log it too". Data helpers in `src/cookTags.js`, UI in `src/CookTagParts.jsx` (different name on purpose: macOS treats CookTags/cookTags as the same file). Rules and the tagged-people read access live in `supabase/sql/2026-11-20-cook-tags.sql`. Notification type `cook_tag`.
 
-Usage tracking (Admin > Metrics): `usage_days` holds one row per person per day they opened Nom, and per recipe opened that day. Filled by database triggers on `recipe_views` and `device_tokens`, plus the `log_open()` call in `App.jsx`. Read only through `admin_engagement()`. SQL in `supabase/sql/2026-12-24-admin-engagement.sql`, UI in `src/admin/Metrics.jsx`.
+Usage tracking (Admin > Metrics): `usage_days` holds one row per person per day they opened Nom, and per recipe or screen (Cookbook, search, friend profile) opened that day. Filled by database triggers on `recipe_views` and `device_tokens`, plus the `log_open()` and `log_screen()` calls in `App.jsx`. Read only through `admin_engagement()`. SQL in `supabase/sql/2026-12-24-admin-engagement.sql`, UI in `src/admin/Metrics.jsx`.
 
 Key relationship: a `recipe` is the cookbook entry (title, ingredients, instructions); a `cook` is a logged instance of making it (photo, verdict, ratings, timestamp) and is what shows up in the social feed. `follows` has a `status` column (`'approved'` vs pending) — the app is follow-request-gated, not open-follow, so most friend-content queries check `.eq('status', 'approved')` before showing anything.
 

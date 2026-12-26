@@ -13,13 +13,38 @@ const QUIET_DAYS = 30
 // ── What people do ──
 const KINDS = {
   open: ['Opened Nom', 'visit'], view: ['Opened a recipe', 'recipe open'],
-  save: ['Saved a recipe', 'save'], cook: ['Logged a cook', 'cook'],
+  cookbook: ['Looked at their Cookbook', 'Cookbook visit'], find: ['Used search', 'search visit'], friendpage: ["Looked at a friend's profile", 'friend profile visit'],
+  save: ['Added a recipe', 'recipe added'], friendsave: ['Saved from a friend', 'save from a friend'],
   import: ['Used AI import', 'AI import'], bulk: ['Bulk imported', 'bulk import'],
-  like: ['Liked', 'like'], comment: ['Commented on', 'comment'], follow: ['Followed', 'follow'],
+  cook: ['Logged a cook', 'cook'], tag: ['Tagged a friend', 'tag'],
+  like: ['Liked a post', 'like'], comment: ['Commented', 'comment'], follow: ['Followed someone', 'follow'], share: ['Shared a link', 'share'],
 }
-const LOOKING = ['open', 'view'] // opened something, but didn't add anything
+const SCREENS = ['cookbook', 'find', 'friendpage'] // recorded by the app from 1.0.5
+const LOOKING = ['open', 'view', ...SCREENS] // opened something, but didn't add anything
 const DOING = Object.keys(KINDS).filter(k => !LOOKING.includes(k))
-const SOCIAL = ['like', 'comment', 'follow']
+const ADDING = ['save', 'friendsave', 'bulk']
+const SOCIAL = ['like', 'comment', 'follow', 'tag', 'share']
+
+// The breakdown card, in order: [title, kinds]
+const BREAKDOWN = [
+  ['Showing up', ['open']],
+  ['Looking around', ['cookbook', 'view', 'find', 'friendpage']],
+  ['Adding recipes', ['save', 'friendsave', 'bulk', 'import']],
+  ['Cooking', ['cook', 'tag']],
+  ['Being social', ['like', 'comment', 'follow', 'share']],
+]
+const KIND_NOTES = {
+  import: 'Links and photos read by AI, including tries that were never saved', cook: 'By the day they made it',
+  bulk: 'Each batch counts once', share: 'Only the latest share of each recipe or cook is known',
+}
+
+// Columns for the person by person table: [title, count from their events]
+const countOf = (...kinds) => list => list.filter(e => kinds.includes(e.k)).length
+const daysOf = list => new Set(list.map(e => dayOf(e.at))).size
+const COLUMNS = [
+  ['Days active', daysOf], ['Cookbook', countOf('cookbook')], ['Recipes opened', countOf('view')],
+  ['Added', countOf(...ADDING)], ['Cooks', countOf('cook')], ['Social', countOf(...SOCIAL)],
+]
 
 // ── Days. Keys are 'YYYY-MM-DD' in Chicago time, same as the rest of Admin. ──
 const keyFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' })
@@ -45,13 +70,13 @@ function presetRange(key) {
 function summarize(events) {
   const counts = {}
   events.forEach(e => { counts[e.k] = (counts[e.k] || 0) + 1 })
-  return [...DOING, ...LOOKING].filter(k => counts[k]).map(k => plural(counts[k], KINDS[k][1])).join(' · ')
+  return [...DOING, ...LOOKING].filter(k => counts[k]).map(k => k === 'save' ? `${plural(counts[k], 'recipe')} added` : k === 'friendsave' ? `${plural(counts[k], 'save')} from friends` : plural(counts[k], KINDS[k][1])).join(' · ')
 }
 function eventText(e) {
   if (e.k === 'bulk') return `Bulk imported ${plural(e.n, 'recipe')}`
   if (e.k === 'open') return e.x === 'app' ? 'Opened Nom in the app' : e.x === 'web' ? 'Opened Nom on the website' : 'Opened Nom'
   if ( e.k === 'import' || !e.x) return KINDS[e.k][0]
-  return `${{ view: 'Opened', save: 'Saved', cook: 'Cooked', like: 'Liked', comment: 'Commented on', follow: 'Followed' }[e.k]} ${e.x}`
+  return `${{ view: 'Opened', save: 'Added', friendsave: 'Saved from a friend:', cook: 'Cooked', tag: 'Cooked with', like: 'Liked', comment: 'Commented on', follow: 'Followed', share: 'Shared' }[e.k]} ${e.x}`
 }
 
 async function fetchEngagement(from, to, userId) {
@@ -143,7 +168,7 @@ function EventsPanel({ events, usersById, onPerson }) {
   )
 }
 
-const lastLine = (u) => u.last_kind ? `Last: ${KINDS[u.last_kind][0].toLowerCase().replace('nom', 'Nom').replace(/\bai\b/, 'AI')}, ${ago(u.last_seen)}` : 'No activity yet'
+const lastLine = (u) => u.last_kind ? `Last: ${KINDS[u.last_kind][0].toLowerCase().replace('nom', 'Nom').replace('cookbook', 'Cookbook').replace(/\bai\b/, 'AI')}, ${ago(u.last_seen)}` : 'No activity yet'
 
 // A plain list of people, in one or more groups
 function GroupPanel({ groups, onPerson }) {
@@ -307,6 +332,48 @@ function BarRow({ name, count, of, note, onClick, first }) {
   )
 }
 
+// Everyone side by side. Tap a column to sort, or a name for their timeline.
+function PeopleTable({ users, byPerson, onPerson }) {
+  const [sort, setSort] = useState(0)
+  const [all, setAll] = useState(false)
+  const rows = useMemo(() => users
+    .map(user => ({ user, values: COLUMNS.map(([, count]) => count(byPerson.get(user.id) || [])) }))
+    .sort((a, b) => b.values[sort] - a.values[sort] || b.values[0] - a.values[0] || personName(a.user).localeCompare(personName(b.user))),
+  [users, byPerson, sort])
+  const shown = all ? rows : rows.slice(0, 15)
+  const sticky = { position: 'sticky', left: 0, background: 'var(--warm-white)', textAlign: 'left' }
+  const button = { background: 'none', border: 'none', cursor: 'pointer', fontFamily: 'var(--font-body)', width: '100%', minHeight: '44px' }
+  return (
+    <div style={{ ...card, padding: '8px 0 14px' }}>
+      <div className="nom-hscroll" style={{ overflowX: 'auto' }}>
+        <table style={{ borderCollapse: 'collapse', width: '100%', minWidth: '560px', fontSize: '13px' }}>
+          <thead>
+            <tr>
+              <th scope="col" style={{ ...sticky, ...label, paddingLeft: '20px', width: '130px' }}>Name</th>
+              {COLUMNS.map(([title], i) => (
+                <th key={title} scope="col" aria-sort={sort === i ? 'descending' : 'none'} style={{ padding: 0 }}>
+                  <button onClick={() => setSort(i)} style={{ ...button, padding: '0 6px', fontSize: '11px', fontWeight: 700, color: sort === i ? 'var(--clay)' : 'var(--muted)', textDecoration: sort === i ? 'underline' : 'none', textUnderlineOffset: '4px' }}>{title}</button>
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map(({ user, values }) => (
+              <tr key={user.id} style={{ borderTop: '1px solid var(--parchment)' }}>
+                <th scope="row" style={{ ...sticky, padding: 0 }}>
+                  <button onClick={() => onPerson(user.id)} style={{ ...button, padding: '0 8px 0 20px', textAlign: 'left', fontSize: '14px', fontWeight: 600, color: 'var(--ink)' }}>{personName(user)}</button>
+                </th>
+                {values.map((v, i) => <td key={i} style={{ textAlign: 'center', fontWeight: v ? 600 : 400, color: v ? 'var(--ink)' : 'var(--tan)' }}>{v}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > 15 && <div style={{ padding: '12px 20px 0' }}><Button kind="quiet" small onClick={() => setAll(a => !a)}>{all ? 'Show fewer' : `Show all ${rows.length}`}</Button></div>}
+    </div>
+  )
+}
+
 // ── The tab ──
 export default function Metrics({ refreshedAt }) {
   const [preset, setPreset] = useState('30')
@@ -349,7 +416,7 @@ export default function Metrics({ refreshedAt }) {
     const from = r.from === FIRST_DAY && users.length ? users.reduce((min, u) => dayOf(u.joined_at) < min ? dayOf(u.joined_at) : min, r.to) : r.from
     const events = known.filter(e => dayOf(e.at) >= r.from)
     const before = known.filter(e => dayOf(e.at) < r.from)
-    return { users, usersById, events, before, from, to: r.to, since: data.opens_since ? dayOf(data.opens_since) : null, hiddenCount: data.users.length - data.users.filter(u => !u.internal).length }
+    return { users, usersById, events, before, from, to: r.to, since: data.opens_since ? dayOf(data.opens_since) : null, screensSince: data.screens_since ? dayOf(data.screens_since) : null, hiddenCount: data.users.length - data.users.filter(u => !u.internal).length }
   }, [loaded, showTests])
 
   const controls = (
@@ -371,7 +438,7 @@ export default function Metrics({ refreshedAt }) {
   if (error) return <>{controls}<ErrorNote>{error}</ErrorNote></>
   if (!m) return <>{controls}<div style={{ textAlign: 'center', color: 'var(--muted)', padding: '40px 0' }}>Loading...</div></>
 
-  const { users, usersById, events, before, from, to, since } = m
+  const { users, usersById, events, before, from, to, since, screensSince } = m
   const shownRange = isAll ? 'All time' : rangeLabel(from, to)
   const open = panel => setStack([panel])
   const push = panel => setStack(s => [...s, panel])
@@ -393,6 +460,13 @@ export default function Metrics({ refreshedAt }) {
       onClick={() => open({ title, sub: `${shownRange}. ${what}`, events: now })} />
   }
   const joined = users.filter(u => dayOf(u.joined_at) >= from && dayOf(u.joined_at) <= to)
+
+  // How many different days each active person showed up in these dates
+  const byPerson = new Map()
+  events.forEach(e => byPerson.has(e.u) ? byPerson.get(e.u).push(e) : byPerson.set(e.u, [e]))
+  const showedUp = [...byPerson].map(([id, list]) => ({ user: usersById.get(id), days: daysOf(list) }))
+  const frequency = [['1 day', 1, 1], ['2 to 3 days', 2, 3], ['4 to 7 days', 4, 7], ['8 or more days', 8, Infinity]]
+    .map(([name, min, max]) => ({ name, list: showedUp.filter(p => p.days >= min && p.days <= max).sort((a, b) => b.days - a.days).map(p => p.user) }))
 
   // Journey: each step only counts people who made the one before it
   const base = cohort === 'joined' ? joined : users
@@ -434,13 +508,10 @@ export default function Metrics({ refreshedAt }) {
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
           {tile('Active', null, { byPeople: true, needsTracking: true, what: 'Opened Nom, opened a recipe, or did anything else.' })}
-          {tile('Did something', DOING, { byPeople: true, what: 'Saved, cooked, imported, liked, commented or followed.' })}
+          {tile('Did something', DOING, { byPeople: true, what: 'Added, cooked, imported, liked, commented, followed, tagged or shared.' })}
           {tile('In the app', ['open'], { byPeople: true, needsTracking: true, platform: 'app', what: 'Opened Nom on their iPhone.' })}
           {tile('Website', ['open'], { byPeople: true, needsTracking: true, platform: 'web', what: 'Signed-in members only. Visitors to the homepage without an account are not counted.' })}
-          {tile('Recipe opens', ['view'], { needsTracking: true, what: 'Counted once per recipe, per person, per day.' })}
           {tile('Cooks', ['cook'], { what: 'By the day they made it.' })}
-          {tile('Saves', ['save', 'bulk'], { what: 'A bulk import counts once.' })}
-          {tile('Social', SOCIAL, { what: 'Likes, comments and follows.' })}
           <Stat title="New members" value={joined.length} sub={`${joined.filter(u => u.cooks > 0).length} have cooked`} action="View"
             onClick={() => open({ title: 'New members', sub: shownRange, groups: [{ name: 'Joined', list: joined }] })} />
         </div>
@@ -450,6 +521,35 @@ export default function Metrics({ refreshedAt }) {
         <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '8px', lineHeight: 1.5 }}>
           {since ? `App and recipe opens have been recorded since ${dayLabel(since)}.` : 'App opens start recording as people use Nom.'} Before that, only each person's latest opens are known, so older days look quieter than they were.
         </div>
+
+        <SectionTitle>Engagement breakdown</SectionTitle>
+        <div style={card}>
+          {BREAKDOWN.map(([title, kinds], g) => (
+            <div key={title} style={{ marginTop: g ? '22px' : 0 }}>
+              <div style={label}>{title}</div>
+              {kinds.map((k, i) => {
+                const list = ofKind(events, [k])
+                const notStarted = SCREENS.includes(k) && !screensSince
+                const times = `${list.length} ${list.length === 1 ? 'time' : 'times'}`
+                const note = notStarted ? 'Starts recording with app version 1.0.5' : [list.length > 0 && times, KIND_NOTES[k]].filter(Boolean).join(' · ')
+                return <BarRow key={k} first={i === 0} name={KINDS[k][0]} count={countPeople(list)} of={users.length} note={note}
+                  onClick={() => open({ title: KINDS[k][0], sub: `${shownRange}. ${KIND_NOTES[k] ? `${KIND_NOTES[k]}.` : LOOKING.includes(k) ? 'Counted once per day.' : ''}`, events: list })} />
+              })}
+            </div>
+          ))}
+        </div>
+        <div style={{ fontSize: '12px', color: 'var(--muted)', marginTop: '8px' }}>The big number is people, out of all your members. Tap a row to see who.</div>
+
+        <SectionTitle>How often they show up</SectionTitle>
+        <div style={card}>
+          {frequency.map((f, i) => (
+            <BarRow key={f.name} first={i === 0} name={f.name} count={f.list.length} of={showedUp.length}
+              onClick={() => open({ title: `Active on ${f.name}`, sub: `${shownRange}. Of the ${people(showedUp.length)} active in these dates.`, groups: [{ name: f.name, list: f.list }] })} />
+          ))}
+        </div>
+
+        <SectionTitle>Person by person</SectionTitle>
+        <PeopleTable users={users} byPerson={byPerson} onPerson={openPerson} />
 
         <SectionTitle>How far people get</SectionTitle>
         <Pills value={cohort} onChange={setCohort} options={[['all', `Everyone (${users.length})`], ['joined', `Joined in these dates (${joined.length})`]]} />

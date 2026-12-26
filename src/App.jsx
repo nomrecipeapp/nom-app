@@ -273,6 +273,18 @@ export default function App() {
     document.addEventListener('visibilitychange', logOpen)
     return () => document.removeEventListener('visibilitychange', logOpen)
   }, [session?.user?.id, onboardingComplete])
+  // Same idea for the parts of Nom they look at: once a day each
+  const loggedScreensRef = useRef(new Set())
+  useEffect(() => {
+    const userId = session?.user?.id
+    const name = { cookbook: 'cookbook', search: 'find', friendProfile: 'friendpage' }[screen]
+    if (!userId || !onboardingComplete || !name) return
+    const key = `${userId} ${name} ${new Date().toDateString()}`
+    if (loggedScreensRef.current.has(key)) return
+    loggedScreensRef.current.add(key)
+    supabase.rpc('log_screen', { p_screen: name, p_platform: Capacitor.isNativePlatform() ? 'app' : 'web' })
+      .then(({ error }) => { if (error) loggedScreensRef.current.delete(key) })
+  }, [screen, session?.user?.id, onboardingComplete])
 
   useEffect(() => {
     if (!session) return
