@@ -12,7 +12,7 @@ const QUIET_DAYS = 30
 
 // ── What people do ──
 const KINDS = {
-  open: ['Opened Nom', 'app open'], view: ['Opened a recipe', 'recipe open'],
+  open: ['Opened Nom', 'visit'], view: ['Opened a recipe', 'recipe open'],
   save: ['Saved a recipe', 'save'], cook: ['Logged a cook', 'cook'],
   import: ['Used AI import', 'AI import'], bulk: ['Bulk imported', 'bulk import'],
   like: ['Liked', 'like'], comment: ['Commented on', 'comment'], follow: ['Followed', 'follow'],
@@ -49,7 +49,8 @@ function summarize(events) {
 }
 function eventText(e) {
   if (e.k === 'bulk') return `Bulk imported ${plural(e.n, 'recipe')}`
-  if (e.k === 'open' || e.k === 'import' || !e.x) return KINDS[e.k][0]
+  if (e.k === 'open') return e.x === 'app' ? 'Opened Nom in the app' : e.x === 'web' ? 'Opened Nom on the website' : 'Opened Nom'
+  if ( e.k === 'import' || !e.x) return KINDS[e.k][0]
   return `${{ view: 'Opened', save: 'Saved', cook: 'Cooked', like: 'Liked', comment: 'Commented on', follow: 'Followed' }[e.k]} ${e.x}`
 }
 
@@ -380,9 +381,10 @@ export default function Metrics({ refreshedAt }) {
 
   // Tiles. The "before" comparison is skipped when opens weren't being recorded back then.
   const tracked = since && prevFrom >= since
-  function tile(title, kinds, { byPeople = false, what, needsTracking = false }) {
-    const now = ofKind(events, kinds)
-    const then = ofKind(before, kinds)
+  function tile(title, kinds, { byPeople = false, what, needsTracking = false, platform }) {
+    const match = list => platform ? ofKind(list, kinds).filter(e => e.x === platform) : ofKind(list, kinds)
+    const now = match(events)
+    const then = match(before)
     const value = byPeople ? countPeople(now) : now.length
     const was = byPeople ? countPeople(then) : then.length
     const parts = [byPeople ? `${percent(value, users.length)}% of ${users.length} members` : `by ${people(countPeople(now))}`]
@@ -433,6 +435,8 @@ export default function Metrics({ refreshedAt }) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: '10px' }}>
           {tile('Active', null, { byPeople: true, needsTracking: true, what: 'Opened Nom, opened a recipe, or did anything else.' })}
           {tile('Did something', DOING, { byPeople: true, what: 'Saved, cooked, imported, liked, commented or followed.' })}
+          {tile('In the app', ['open'], { byPeople: true, needsTracking: true, platform: 'app', what: 'Opened Nom on their iPhone.' })}
+          {tile('Website', ['open'], { byPeople: true, needsTracking: true, platform: 'web', what: 'Signed-in members only. Visitors to the homepage without an account are not counted.' })}
           {tile('Recipe opens', ['view'], { needsTracking: true, what: 'Counted once per recipe, per person, per day.' })}
           {tile('Cooks', ['cook'], { what: 'By the day they made it.' })}
           {tile('Saves', ['save', 'bulk'], { what: 'A bulk import counts once.' })}

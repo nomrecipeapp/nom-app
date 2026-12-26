@@ -266,7 +266,7 @@ export default function App() {
       const today = `${userId} ${new Date().toDateString()}`
       if (document.visibilityState !== 'visible' || lastOpenDayRef.current === today) return
       lastOpenDayRef.current = today
-      const { error } = await supabase.rpc('log_open')
+      const { error } = await supabase.rpc('log_open', { p_platform: Capacitor.isNativePlatform() ? 'app' : 'web' })
       if (error) lastOpenDayRef.current = null // offline: try again next time Nom comes back
     }
     logOpen()

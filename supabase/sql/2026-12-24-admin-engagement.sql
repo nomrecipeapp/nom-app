@@ -29,25 +29,29 @@ create table if not exists public.usage_days (
   day date not null,                       -- Chicago day, same as the rest of Admin
   at timestamptz not null default now()
 );
-create unique index if not exists usage_days_once on public.usage_days
-  (user_id, kind, day, coalesce(recipe_id, '00000000-0000-0000-0000-000000000000'::uuid));
+-- Where they opened it: 'app' or 'web' (blank = not known). Only for 'open'.
+alter table public.usage_days add column if not exists platform text check (platform in ('app', 'web'));
+drop index if exists public.usage_days_once;
+create unique index usage_days_once on public.usage_days
+  (user_id, kind, day, coalesce(recipe_id, '00000000-0000-0000-0000-000000000000'::uuid), coalesce(platform, ''));
 create index if not exists usage_days_at on public.usage_days (at);
 -- Locked: no policies, so nobody can read or change it from the app.
 alter table public.usage_days enable row level security;
 
-create or replace function public.record_usage(p_user uuid, p_kind text, p_recipe uuid, p_at timestamptz)
+drop function if exists public.record_usage(uuid, text, uuid, timestamptz);
+create or replace function public.record_usage(p_user uuid, p_kind text, p_recipe uuid, p_at timestamptz, p_platform text)
 returns void language sql security definer set search_path = '' as $$
-  insert into public.usage_days (user_id, kind, recipe_id, day, at)
-  values (p_user, p_kind, p_recipe, (p_at at time zone 'America/Chicago')::date, p_at)
+  insert into public.usage_days (user_id, kind, recipe_id, day, at, platform)
+  values (p_user, p_kind, p_recipe, (p_at at time zone 'America/Chicago')::date, p_at, p_platform)
   on conflict do nothing;
 $$;
-revoke all on function public.record_usage(uuid, text, uuid, timestamptz) from public, anon, authenticated;
+revoke all on function public.record_usage(uuid, text, uuid, timestamptz, text) from public, anon, authenticated;
 
 -- ── 2. Recorders. If one ever fails, it's skipped, so it can't break the app. ──
 create or replace function public.on_recipe_view()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  begin perform public.record_usage(new.user_id, 'view', new.recipe_id, now());
+  begin perform public.record_usage(new.user_id, 'view', new.recipe_id, now(), null);
   exception when others then null; end;
   return new;
 end $$;
@@ -59,7 +63,7 @@ create trigger record_recipe_view after insert or update on public.recipe_views
 create or replace function public.on_device_seen()
 returns trigger language plpgsql security definer set search_path = '' as $$
 begin
-  begin perform public.record_usage(new.user_id, 'open', null, now());
+  begin perform public.record_usage(new.user_id, 'open', null, now(), 'app');
   exception when others then null; end;
   return new;
 end $$;
@@ -77,35 +81,43 @@ where v.viewed_at is not null
 on conflict do nothing;
 
 -- ── 3. The app calls this when Nom opens (1.0.5 and the website) ──
-create or replace function public.log_open()
+drop function if exists public.log_open();
+create or replace function public.log_open(p_platform text default null)
 returns void language plpgsql security definer set search_path = '' as $$
 begin
   if auth.uid() is null then return; end if;
-  perform public.record_usage(auth.uid(), 'open', null, now());
+  perform public.record_usage(auth.uid(), 'open', null, now(),
+    case when p_platform in ('app', 'web') then p_platform end);
 end $$;
-revoke all on function public.log_open() from public, anon;
-grant execute on function public.log_open() to authenticated;
+revoke all on function public.log_open(text) from public, anon;
+grant execute on function public.log_open(text) to authenticated;
 
 -- ── 4. Reading it ──
 -- Supabase remembers when each phone last renewed its sign-in, which only happens while Nom is
 -- open. That's a "last opened" for people on older versions. Returns nothing if Supabase hides it.
+-- App or website is a good guess from the browser name: real browsers name themselves, the app doesn't.
+drop function if exists public.session_opens();
 create or replace function public.session_opens()
-returns table (u uuid, at timestamptz) language plpgsql stable security definer set search_path = '' as $$
+returns table (u uuid, at timestamptz, platform text) language plpgsql stable security definer set search_path = '' as $$
 begin
   return query execute
-    'select s.user_id, max(coalesce(s.refreshed_at at time zone ''utc'', s.created_at)) from auth.sessions s group by s.user_id';
+    'select s.user_id, max(coalesce(s.refreshed_at at time zone ''utc'', s.created_at)),
+       case when s.user_agent ~ ''(Safari|Chrome|CriOS|Firefox|FxiOS|Edg)/'' then ''web''
+            when s.user_agent ~ ''AppleWebKit'' then ''app'' end
+     from auth.sessions s group by 1, 3';
 exception when others then return;
 end $$;
 revoke all on function public.session_opens() from public, anon, authenticated;
 
--- Everything anyone did, one row each. k = what kind, x = the recipe or person it was about.
+-- Everything anyone did, one row each. k = what kind, x = the recipe or person it was about
+-- (for opens: app or web).
 create or replace function public.nom_activity()
 returns table (u uuid, k text, at timestamptz, x text, n bigint)
 language sql stable security definer set search_path = '' as $$
-  select distinct on (o.u, (o.at at time zone 'America/Chicago')::date) o.u, 'open', o.at, null::text, 1::bigint
+  select distinct on (o.u, (o.at at time zone 'America/Chicago')::date, o.platform) o.u, 'open', o.at, o.platform, 1::bigint
   from (
-    select d.user_id as u, d.at from public.usage_days d where d.kind = 'open'
-    union all select s.u, s.at from public.session_opens() s
+    select d.user_id as u, d.at, d.platform from public.usage_days d where d.kind = 'open'
+    union all select s.u, s.at, s.platform from public.session_opens() s
   ) o
   union all
   select d.user_id, 'view', d.at, r.title::text, 1
@@ -185,5 +197,5 @@ grant execute on function public.admin_engagement(date, date, uuid) to authentic
 -- we have a "last opened Nom" for.
 select
   (select count(*) from public.usage_days where kind = 'view') as views,
-  (select count(*) from public.session_opens()) as sessions,
+  (select count(distinct s.u) from public.session_opens() s) as sessions,
   (select count(*) from public.nom_activity()) as everything;
